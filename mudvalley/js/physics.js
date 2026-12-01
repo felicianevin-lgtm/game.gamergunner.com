@@ -20,7 +20,7 @@ export function makeBody(car, model) {
     car, model, t: tune(car), x: car.x, y: groundAt(car.x, car.z), z: car.z, yaw: car.yaw, vx: 0, vy: 0, vz: 0,
     yawRate: 0, steer: 0, air: false, airT: 0, pitch: 0, roll: 0, bodyPitch: 0, bodyRoll: 0, susp: 0, suspV: 0,
     vf: 0, surf: 0, depth: 0, flipped: false, slip: 0, thr: 0, boost: 0, wheelDrop: [0, 0, 0, 0, 0, 0], land: 0, hit: 0, splash: 0,
-    wheelie: false, wa: 0, wheelieT: 0, wheelieDone: 0, offGas: 0, burn: false,
+    wheelie: false, wa: 0, wheelieT: 0, wheelieDone: 0, offGas: 0, burn: false, stoppie: false, sa: 0, stoppieT: 0, stoppieDone: 0,
     mudD: 0, mudT: 0, sink: 0, spin: 0, stuckT: 0, lastThr: 0, rockT: 0, flood: 0, floodT: 0, rutD: 0,
   };
 }
@@ -40,6 +40,7 @@ function surfaceK(t, s) {
 // one step of driving. inp = { thr: -1..1 (gas / brake+reverse), steer: -1..1 (right is +), hand: handbrake }
 export function stepCar(b, inp, dt) {
   const t = b.t, M = b.model;
+  const gAt = (x, z) => { const g = groundAt(x, z); return b.skim && surfaceAt(x, z) !== SURF.MUD ? Math.max(g, WATER_Y) : g; }; // (skimming: the water is the ground)
   if (t.boat) return stepBoat(b, inp, dt);
   b.hit = 0; b.land = 0;
   // flooded engine (the air intake went under water or mud): it dies until you get out of there (a snorkel helps!)
@@ -48,7 +49,14 @@ export function stepCar(b, inp, dt) {
   // dirt bikes + quads: burnouts (hold W and S together) and wheelies (T, then keep holding W)
   const tricks = t.wheelie && !b.flipped;
   b.burn = tricks && !!inp.burn && !b.air;
-  if (tricks && inp.wheelie) { b.wheelie = !b.wheelie; if (b.wheelie) b.offGas = 0; }
+  // T while you're braking (holding S) at speed = a STOPPIE: up on the front wheel, back wheel in the air
+  const fwd = b.vx * Math.sin(b.yaw) + b.vz * Math.cos(b.yaw);
+  if (tricks && inp.wheelie && thr < -0.1 && fwd > 4 && !b.air) { b.stoppie = true; b.wheelie = false; }
+  else if (tricks && inp.wheelie) { b.wheelie = !b.wheelie; if (b.wheelie) b.offGas = 0; }
+  if (b.stoppie && (!tricks || thr > -0.1 || fwd < 1.2 || b.air)) b.stoppie = false;
+  b.sa += ((b.stoppie ? (t.quad ? 0.32 : 0.42) + Math.sin(performance.now() / 180) * 0.03 : 0) - b.sa) * Math.min(1, dt * (b.stoppie ? 4 : 8));
+  if (b.sa < 0.004) b.sa = 0;
+  if (b.sa > 0.2) b.stoppieT += dt; else if (!b.stoppie && b.stoppieT > 0) { b.stoppieDone = b.stoppieT; b.stoppieT = 0; if (b.stoppieDone > 0.4) b.suspV -= 2; }
   if (b.wheelie) {
     b.offGas = thr > 0.1 || b.air ? 0 : b.offGas + dt;
     if (!tricks || b.burn || b.offGas > 0.3 || thr < -0.1) b.wheelie = false;
@@ -58,10 +66,17 @@ export function stepCar(b, inp, dt) {
   if (b.wa < 0.004) b.wa = 0;
   if (b.wa > 0.35 && !b.air) b.wheelieT += dt;
   else if (!b.wheelie && b.wa < 0.15) { if (b.wheelieT > 0) { b.wheelieDone = b.wheelieT; if (b.wheelieT > 0.4) b.suspV -= 2.5; } b.wheelieT = 0; }
-  const gy = groundAt(b.x, b.z);
+  // WATER SKIMMING: a bike going 90 mph+ (40 m/s) glides right across the top of the lake + river. Slow down under
+  // 80 mph and you sink.
+  // (fastT = you were doing 90+ in the last 3 s, so hitting the water a moment after the road still counts, and the
+  //  water gives you a second to get back up to speed)
+  { const sp0 = Math.hypot(b.vx, b.vz), wet = WATER_Y - groundAt(b.x, b.z) > 0.12 && surfaceAt(b.x, b.z) !== SURF.MUD;
+    b.fastT = t.bike && sp0 > 40.2 ? 3 : b.skim && inp.thr > 0.5 && sp0 > 18 ? Math.max(b.fastT, 0.5) : Math.max(0, (b.fastT || 0) - dt); // (gas on the water keeps you up while you speed back up)
+    b.skim = t.bike && !b.flipped && wet && (b.skim ? sp0 > 35.8 || b.fastT > 0 : b.fastT > 0 && sp0 > 15 && b.y > WATER_Y - 0.7); }
+  const gy = gAt(b.x, b.z);
   b.surf = surfaceAt(b.x, b.z); b.depth = b.surf === SURF.MUD ? 0 : Math.max(0, WATER_Y - gy);
-  if (b.depth > 0.12) b.surf = SURF.WATER;
-  let [kSpd, kAcc, kGrip] = surfaceK(t, b.surf);
+  if (b.depth > 0.12 || b.skim) b.surf = SURF.WATER;
+  let [kSpd, kAcc, kGrip] = b.skim ? [1, 0.9, 0.6] : surfaceK(t, b.surf);
   // MUD: the deeper it is, the more it grabs you. Good mud tires + lift + big wheels plow through, street cars bog down.
   b.mudD = b.surf === SURF.MUD && !b.air ? mudDepthAt(b.x, b.z) : 0;
   const md = b.mudD, bad = Math.max(0.35, 1.12 - t.off.mud); // (bad = how much this ride hates mud)
@@ -154,7 +169,7 @@ export function stepCar(b, inp, dt) {
   b.x = clamp(nx0, -EDGE, EDGE); b.z = clamp(nz0, -EDGE, EDGE);
   if (b.x !== nx0) { b.hit = Math.max(b.hit, Math.abs(b.vx)); b.vx *= -0.3; b.atEdge = 1; }
   if (b.z !== nz0) { b.hit = Math.max(b.hit, Math.abs(b.vz)); b.vz *= -0.3; b.atEdge = 1; }
-  const gn = groundAt(b.x, b.z);
+  const gn = gAt(b.x, b.z);
   if (!b.air) {
     const freeY = b.y + (b.vy - G * t.air * dt) * dt;
     if (freeY > gn + 0.09 && b.vy > 2) { b.air = true; b.airT = 0; b.vy -= G * t.air * dt; b.y = freeY; }
@@ -183,8 +198,8 @@ export function stepCar(b, inp, dt) {
   }
   // tilt the vehicle to match the ground under its wheels
   const hl = len * 0.36, hw = wid * 0.4, sx = Math.cos(b.yaw), sz = -Math.sin(b.yaw);
-  const hF = groundAt(b.x + fx * hl, b.z + fz * hl), hB = groundAt(b.x - fx * hl, b.z - fz * hl);
-  const hL = groundAt(b.x + sx * hw, b.z + sz * hw), hR = groundAt(b.x - sx * hw, b.z - sz * hw);
+  const hF = gAt(b.x + fx * hl, b.z + fz * hl), hB = gAt(b.x - fx * hl, b.z - fz * hl);
+  const hL = gAt(b.x + sx * hw, b.z + sz * hw), hR = gAt(b.x - sx * hw, b.z - sz * hw);
   if (!b.air) {
     const tp = Math.atan2(hF - hB, hl * 2), tr = Math.atan2(hL - hR, hw * 2);
     b.pitch += (tp - b.pitch) * Math.min(1, dt * 14);
@@ -206,14 +221,14 @@ export function stepCar(b, inp, dt) {
     if (b.wa > 0.03 && w.front) { b.wheelDrop[i] = 0; return; } // (the front wheel is up in the air)
     const wx = b.x + fx * w.z + sx * w.x, wz = b.z + fz * w.z + sz * w.x;
     const plane = b.y + Math.tan(b.pitch) * w.z + Math.tan(b.roll) * w.x;
-    b.wheelDrop[i] = clamp(groundAt(wx, wz) - plane, -0.25, 0.25);
+    b.wheelDrop[i] = clamp(gAt(wx, wz) - plane, -0.25, 0.25);
   });
   return b;
 }
 // ---------------------------------------------------------------- boats: float on the lake, plane at speed, crawl on land
 export function stepBoat(b, inp, dt) {
   const t = b.t;
-  b.hit = 0; b.land = 0; b.air = false; b.wa = 0; b.wheelie = false; b.burn = false; b.mudD = 0; b.flood = 0; b.floodT = 0;
+  b.hit = 0; b.land = 0; b.air = false; b.wa = 0; b.wheelie = false; b.burn = false; b.sa = 0; b.stoppie = false; b.mudD = 0; b.flood = 0; b.floodT = 0;
   const bottom = hAt(b.x, b.z), depth = WATER_Y - bottom, afloat = depth > 0.45;
   b.depth = Math.max(0, depth); b.surf = afloat ? SURF.WATER : surfaceAt(b.x, b.z); b.beached = !afloat;
   const thr = b.flipped ? 0 : inp.thr, fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), sx = Math.cos(b.yaw), sz = -Math.sin(b.yaw);
@@ -257,7 +272,8 @@ export function stepBoat(b, inp, dt) {
 export function placeModel(b) {
   const M = b.model; if (!M) return;
   // a wheelie tips the whole ride back around its back wheel
-  const wa = b.wa || 0, rz = M.rearZ || 0;
+  // (a stoppie tips it forward around the front wheel instead: wa - sa goes negative)
+  const wa = (b.wa || 0) - (b.sa || 0), rz = wa < 0 ? M.frontZ || 0 : M.rearZ || 0;
   M.root.position.set(b.x + Math.sin(b.yaw) * rz * (1 - Math.cos(wa)), b.y + 0.06 - rz * Math.sin(wa), b.z + Math.cos(b.yaw) * rz * (1 - Math.cos(wa)));
   M.root.rotation.set(-b.pitch - wa - (b.tPitch || 0), b.yaw + (b.tYaw || 0), b.roll + (b.tRoll || 0), "YXZ"); // (t* = air tricks: flips + whips)
   M.lift.position.y = (M.liftY || 0) + b.susp - (b.sink || 0) * 0.6;

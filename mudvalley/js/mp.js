@@ -249,7 +249,7 @@ export class MP {
         // how their ride is tipped: wheelies (around the back wheel), nose up / down, leaning, flips + spins
         const ta = p.ta || ZERO4, A = p.a || (p.a = [0, 0, 0, 0]);
         for (let i = 0; i < 4; i++) A[i] += (ta[i] - A[i]) * k;
-        const rz = p.car.rearZ || 0, wa = A[2];
+        const wa = A[2], rz = wa < 0 ? p.car.frontZ || 0 : p.car.rearZ || 0; // (negative = a stoppie, around the front wheel)
         p.car.root.position.set(p.x + Math.sin(p.r) * rz * (1 - Math.cos(wa)), p.y + 0.06 - rz * Math.sin(wa), p.z + Math.cos(p.r) * rz * (1 - Math.cos(wa)));
         p.car.root.rotation.set(A[0], p.r + A[3], A[1], "YXZ");
         animateCar(p.car, { speed: p.walk ? 8 : 0, steer: 0 }, dt); p.tag.position.set(p.x, p.y + 3.4, p.z);

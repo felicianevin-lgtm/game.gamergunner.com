@@ -462,7 +462,7 @@ function actions() {
   // T on heavy equipment: raise the bucket / dig
   if (c && !out.T && vehicleById(c.s.id).heavy && !G.race) out.T = { text: c.s.id === "skidsteer" ? (c.armUp ? "Lower the bucket" : "Raise the bucket") : c.dig ? "Stop digging" : "Dig!", fn: () => extras.heavyT(c) };
   // T on a dirt bike or a quad (when there's no trailer to hitch): wheelie!
-  if (c && !out.T && c.b.t.wheelie && !G.race) out.T = { text: c.b.wheelie ? "Stop the wheelie" : "Wheelie! (keep holding W)", fn: () => { G.wheelieTap = true; } };
+  if (c && !out.T && c.b.t.wheelie && !G.race) out.T = { text: c.b.wheelie ? "Stop the wheelie" : c.b.thr < -0.1 && speedOf(c.b) > 4 ? "STOPPIE! (keep holding S)" : "Wheelie! (keep holding W) · hold S + T = stoppie", fn: () => { G.wheelieTap = true; } };
   // E: ride a dirt bike / quad into a truck bed, or take it back out
   const v0 = c && vehicleById(c.s.id);
   if (c && (v0.bike || v0.quad)) {
@@ -1157,6 +1157,12 @@ function carEffects(c, b, inp, dt) {
   }
   // wheelie: a timer while you're up, cash when you come down after a long one
   if (b.wa > 0.3) { G.hint = "🏍️ WHEELIE! " + b.wheelieT.toFixed(1) + " s"; G.hintT = 0.2; }
+  if (b.skim) { G.hint = "🌊 SKIMMING ACROSS THE WATER! Stay over 80 mph!"; G.hintT = 0.2; }
+  if (b.sa > 0.2) { G.hint = "🏍️ STOPPIE! " + b.stoppieT.toFixed(1) + " s"; G.hintT = 0.2; }
+  if (b.stoppieDone) {
+    const t = Math.min(10, b.stoppieDone); b.stoppieDone = 0;
+    if (t > 0.8 && !G.race) { const cash = Math.round(t * 25); pay(cash); H.bumpMoney(); H.toast(t > 2 ? "MEGA STOPPIE!" : "STOPPIE!", t.toFixed(1) + " seconds on the front wheel! +" + money(cash), "cash", 2200); SFX.air(); }
+  }
   if (b.wheelieDone) {
     const t = Math.min(30, b.wheelieDone); b.wheelieDone = 0;
     if (t > 2 && !G.race) { const cash = Math.round(t * 10); pay(cash); H.bumpMoney(); H.toast(t > 6 ? "MEGA WHEELIE!" : "WHEELIE!", t.toFixed(1) + " seconds on the back wheel! +" + money(cash), "cash", 2200); SFX.air(); }
@@ -1435,7 +1441,7 @@ async function boot() {
     me() {
       const c = mine(), p = inside() ? G.me.w : mapPos(), b = c && c.b;
       // tilt = how the ride is tipped (nose up/down incl. wheelies + flips, lean, wheelie, trick spin) so friends see it
-      const tilt = b && !inside() ? [-(b.pitch || 0) - (b.wa || 0) - (b.tPitch || 0), (b.roll || 0) + (b.tRoll || 0), b.wa || 0, b.tYaw || 0].map((v) => Math.round(v * 100) / 100) : null;
+      const tilt = b && !inside() ? [-(b.pitch || 0) - (b.wa || 0) + (b.sa || 0) - (b.tPitch || 0), (b.roll || 0) + (b.tRoll || 0), (b.wa || 0) - (b.sa || 0), b.tYaw || 0].map((v) => Math.round(v * 100) / 100) : null;
       return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, moving: c ? speedOf(c.b) > 1 : G.me.w.moving > 0.5, speed: c ? speedOf(c.b) : 0, tilt, car: c ? { id: c.s.id, paint: c.s.paint, code: modCode(c.s) } : null };
     },
     // what you have out near you, so friends see it too: parked rides, trailers, your camp (closest first)

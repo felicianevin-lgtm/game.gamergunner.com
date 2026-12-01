@@ -63,6 +63,7 @@ export const VEHICLES = [
   // real 3D models (models/hellcat.bin + ram1500.bin): the body is the model, the wheels are the game's own (so every tire mod works)
   { id: "hellcat", name: "Inferno Cat 717 Super Sedan", price: 42000, top: 58, acc: 19.5, grip: 8.6, turn: 2.1, off: { dirt: 0.42, grass: 0.35, mud: 0.2 }, size: 2, tow: 0, color: 0x1a1a22, engine: 92, crawl: 0.25, desc: "A 4-door American muscle sedan with a supercharged V8 that whines like a jet. Huge burnouts, insane speed, and room for the whole family." },
   { id: "ram1500", name: "Thunderhorn 1500 Pickup", price: 24000, top: 40, acc: 11.5, grip: 8, turn: 1.9, off: { dirt: 0.88, grass: 0.8, mud: 0.62 }, size: 2, tow: 2, color: 0x9a1a1a, engine: 76, crawl: 0.66, desc: "A modern full-size crew cab pickup with a big chrome grille. Tows anything, hauls bikes in the bed, and rolls coal if you tune it." },
+  { id: "hatch89", name: "'89 Citizen DX Hatchback", price: 3800, top: 42, acc: 10.5, grip: 8.2, turn: 2.4, off: { dirt: 0.5, grass: 0.45, mud: 0.26 }, size: 2, tow: 0, color: 0xb25349, engine: 130, crawl: 0.3, desc: "A tiny, light 1989 Japanese hatchback. 4 cylinders, a 5-speed, flip-up rear hatch and pure 80s style. Cheap, quick and easy to tune." },
   { id: "ptcruise", name: "Retro Cruiser Wagon", price: 6500, top: 40, acc: 11, grip: 8, turn: 2.2, off: { dirt: 0.5, grass: 0.45, mud: 0.28 }, size: 2, tow: 1, color: 0x5a2a6a, engine: 100, crawl: 0.35, desc: "A tall retro hatchback with big round fenders, an upright chrome grille and a TON of room inside. Cruising in style!" },
   { id: "lawntractor", name: "Lawn Tractor 42 inch", price: 1500, top: 8, acc: 7, grip: 8, turn: 2.5, off: { dirt: 0.85, grass: 1, mud: 0.5 }, size: 1, tow: 1, color: 0x3a9a3a, engine: 110, open: true, mower: true, crawl: 0.65, desc: "A classic riding mower that cuts real grass (B = blades on/off). Pulls the small trailer too." },
   // police cars (you get these when you join the police; they never show up at the dealership)
@@ -160,7 +161,7 @@ export const canRadiator = (v) => !!v.quad;
 // roll coal (diesel trucks): black smoke when you hit the gas. 3 levels
 export const COAL = [{ name: "No coal", price: 0, desc: "Clean exhaust" }, { name: "Coal Tune 1: Puffer", price: 600, desc: "A black puff when you stomp the gas" }, { name: "Coal Tune 2: Smoke Stacks", price: 1200, desc: "Twin chrome stacks in the bed + big black clouds" }, { name: "Coal Tune 3: ROLLING THUNDER", price: 2200, desc: "Giant stacks + a huge wall of black smoke. Not for the faint of heart!" }];
 export const canCoal = (v) => !!(BEDS[v.id] || ["dumper", "hauler", "swamp", "monster", "prerunner", "trailboss"].includes(v.id));
-export const canSnorkel = (v) => !v.bike && !v.boat && !v.mower && !v.police && !["sports", "drift", "foxhatch", "muscle", "hyper", "jeep", "monster", "swamp"].includes(v.id);
+export const canSnorkel = (v) => !v.bike && !v.boat && !v.mower && !v.police && !["sports", "drift", "foxhatch", "hatch89", "muscle", "hyper", "jeep", "monster", "swamp"].includes(v.id);
 // electric moto upgrades
 export const BATTS = [{ name: "Stock 60V battery", price: 0, desc: "The battery it came with" }, { name: "Ceron 72V Power Battery", price: 1400, desc: "+15% top speed, +20% punch off the line" }];
 export const BRAKES = [{ name: "Stock brakes", price: 0, desc: "Normal brakes" }, { name: "Ultra-B 4-piston brakes", price: 650, desc: "Huge rotors + gold calipers: stops WAY faster" }];
@@ -214,7 +215,7 @@ export function tune(car) {
   for (const k in off) off[k] = Math.min(1, off[k]);
   const crawl = Math.min(1, (v.crawl ?? 0.5) + (t === "mud" ? 0.08 : t === "allterrain" ? 0.04 : 0) + 0.02 * car.lift - 0.03 * lw + (dk - 1) * 0.4);
   // how high the engine breathes from (water or mud over it = the engine floods). Snorkels raise it way up.
-  let intake = INTAKE[v.id] ?? (v.bike ? (v.electric ? 0.62 : 0.75) : v.quad ? 0.8 : v.mower ? 0.6 : v.boat ? 99 : v.open ? 0.95 : ["sports", "drift", "foxhatch", "muscle", "hyper", "cruiser", "interceptor", "rally"].includes(v.id) ? 0.62 : 1.1);
+  let intake = INTAKE[v.id] ?? (v.bike ? (v.electric ? 0.62 : 0.75) : v.quad ? 0.8 : v.mower ? 0.6 : v.boat ? 99 : v.open ? 0.95 : ["sports", "drift", "foxhatch", "hatch89", "muscle", "hyper", "cruiser", "interceptor", "rally"].includes(v.id) ? 0.62 : 1.1);
   intake += 0.17 * car.lift - (LOWER_M[lw] || 0) + (dk - 1) * 0.6 + (car.snork && canSnorkel(v) ? (v.quad ? 1.65 : 1.5) : 0);
   return modTune(car, { top: top * car.limit, acc, grip, turn: v.turn, off, crawl, air: v.air ?? 1, bike: !!v.bike, quad: !!v.quad, wheelie: !!(v.bike || v.quad), pivot: !!v.pivot, engine: v.engine * (1 + 0.04 * car.engine), intake, brake: v.emoto && car.brk ? 1.7 : 1, boat: !!v.boat, rad: !!(v.quad && car.rad) });
 }
@@ -262,7 +263,7 @@ let BIKE = null;
 const XBIKE = {};
 export async function loadBikeModel() {
   if (BIKE) return BIKE;
-  await Promise.all([["b125", "bike125.bin"], ["b250", "bike250.bin"], ["varg", "varg.bin"], ["hellcat", "hellcat.bin"], ["ram1500", "ram1500.bin"]].map(([k, f]) => loadPacked(f).then((b) => { XBIKE[k] = b; }).catch((e) => console.warn("bike model " + f + " didn't load", e))));
+  await Promise.all([["b125", "bike125.bin"], ["b250", "bike250.bin"], ["varg", "varg.bin"], ["hellcat", "hellcat.bin"], ["ram1500", "ram1500.bin"], ["hatch89", "hatch89.bin"]].map(([k, f]) => loadPacked(f).then((b) => { XBIKE[k] = b; }).catch((e) => console.warn("bike model " + f + " didn't load", e))));
   try { BIKE = await loadPacked("dirtbike.bin"); } catch (e) { console.warn("dirt bike model didn't load, using the simple bike", e); }
   return BIKE;
 }
@@ -469,6 +470,7 @@ export function buildCar(car, opts = {}) {
   if (BEDS[car.id] && bedD(car)) stretchBed(C, BEDS[car.id], bedD(car));
   if (car.flatbed && BEDS[car.id]) flatbed(C, bedOf(car));
   C.rearZ = C.wheels.length ? Math.min(...C.wheels.map((w) => w.z)) : 0; // (wheelies tip back around the back wheel)
+  C.frontZ = C.wheels.length ? Math.max(...C.wheels.map((w) => w.z)) : 0; // (stoppies tip forward around the front one)
   // engine upgrade parts, neon glow, rider
   C.scoop = new THREE.Group(); body.add(C.scoop);
   if (C.hood) { bx(C.scoop, 0.7, 0.18, 0.9, C.hood.x, C.hood.y + 0.09, C.hood.z, M.dark); const bl = new THREE.Group(); bl.name = "blower"; C.scoop.add(bl); bx(bl, 0.6, 0.35, 0.6, C.hood.x, C.hood.y + 0.3, C.hood.z + 0.05, M.chrome); bx(bl, 0.5, 0.12, 0.4, C.hood.x, C.hood.y + 0.53, C.hood.z + 0.05, M.dark); }
@@ -1355,10 +1357,10 @@ BUILD.dirtkart = (C) => {
   bx(b, 0.95, 0.06, 2.05, 0, 0.28, 0, M.dark); // the floor pan
   for (const s of [-1, 1]) { tube(b, V3(s * 0.48, 0.32, 0.95), V3(s * 0.5, 0.32, -0.95), 0.035, P); tube(b, V3(s * 0.48, 0.32, 0.3), V3(s * 0.72, 0.36, 0.0), 0.03, P); tube(b, V3(s * 0.72, 0.36, 0.0), V3(s * 0.48, 0.32, -0.4), 0.03, P); } // side rails + nerf bars
   // the roll cage
-  for (const s of [-1, 1]) { tube(b, V3(s * 0.45, 0.32, 0.55), V3(s * 0.38, 1.25, -0.05), 0.035, P); tube(b, V3(s * 0.45, 0.32, -0.55), V3(s * 0.38, 1.25, -0.4), 0.035, P); tube(b, V3(s * 0.38, 1.25, -0.05), V3(s * 0.38, 1.25, -0.4), 0.035, P); }
-  for (const z of [-0.05, -0.4]) tube(b, V3(-0.38, 1.25, z), V3(0.38, 1.25, z), 0.035, P);
+  for (const s of [-1, 1]) { tube(b, V3(s * 0.45, 0.32, 0.55), V3(s * 0.38, 1.6, -0.05), 0.035, P); tube(b, V3(s * 0.45, 0.32, -0.55), V3(s * 0.38, 1.6, -0.4), 0.035, P); tube(b, V3(s * 0.38, 1.6, -0.05), V3(s * 0.38, 1.6, -0.4), 0.035, P); }
+  for (const z of [-0.05, -0.4]) tube(b, V3(-0.38, 1.6, z), V3(0.38, 1.6, z), 0.035, P);
   tube(b, V3(-0.45, 0.32, 0.55), V3(0.45, 0.32, 0.55), 0.03, P);
-  bx(b, 0.8, 0.03, 0.42, 0, 1.28, -0.22, M.dark); // roof panel
+  bx(b, 0.8, 0.03, 0.42, 0, 1.63, -0.22, M.dark); // roof panel
   // the nose: a bumper loop + a little hood, the seat, the steering wheel
   tube(b, V3(-0.4, 0.3, 1.12), V3(0.4, 0.3, 1.12), 0.03, M.dark); for (const s of [-1, 1]) tube(b, V3(s * 0.4, 0.3, 1.12), V3(s * 0.45, 0.32, 0.9), 0.03, M.dark);
   pod(C, { zf: 1.05, zb: 0.45, w: 0.36, b: 0.3, tops: [[1.05, 0.42], [0.7, 0.52], [0.45, 0.58]], round: 0.12 }, P);
@@ -1415,6 +1417,7 @@ BUILD.bassboat = (C) => {
 BUILD.hellcat = (C) => { if (XBIKE.hellcat) realCar(C, XBIKE.hellcat, { seat: V3(0.4, 0.32, -0.3), hood: V3(0, 1.02, 1.55), pipes: [V3(0.55, 0.28, -2.52), V3(-0.55, 0.28, -2.52)] }); else BUILD.muscle(C); };
 BUILD.ram1500 = (C) => { if (XBIKE.ram1500) realCar(C, XBIKE.ram1500, { seat: V3(0.42, 0.95, 0.15), hood: V3(0, 1.36, 1.85), hitch: V3(0, 0.6, -2.78), pipes: [V3(0.62, 0.42, -2.66)] }); else BUILD.crew(C); };
 BEDS.ram1500 = { y: 0.8, z: -1.82, front: -0.98, back: -2.66 };
+BUILD.hatch89 = (C) => { if (XBIKE.hatch89) realCar(C, XBIKE.hatch89, { seat: V3(0.36, 0.3, -0.1), hood: V3(0, 0.86, 1.4), pipes: [V3(-0.5, 0.22, -1.98)] }); else BUILD.foxhatch(C); };
 BUILD.ptcruise = (C) => {
   // a tall retro hatchback: round swoopy front fenders, an upright chrome grille, round headlights, a tall roof
   const b = C.body, P = C.paint;
