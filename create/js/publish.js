@@ -70,6 +70,7 @@ export function openPublish(ui) {
     '<div class="thumb-btns"><button class="btn" id="pbSnap" type="button">📷 Snapshot of my game</button>' +
     '<label class="btn" for="pbFile">🖼 Upload a picture</label><input type="file" id="pbFile" accept="image/*" hidden></div>' +
     '<p class="note">Tip: move the camera to a cool view before taking the snapshot.</p></div></div>' +
+    (game.remix ? '<p class="note">🔀 This is a remix of <b>' + esc(game.remix.title) + "</b> by <b>@" + esc(game.remix.by) + "</b>" + (game.remix.orig && game.remix.orig.id && game.remix.orig.id !== game.remix.of ? " (first made by <b>@" + esc(game.remix.orig.by) + "</b>)" : "") + ". Your game page will always show that.</p>" : "") +
     '<p class="note">Everyone can see your title, description, picture and the words in your game, so keep it friendly. Links and bad words are removed.</p>' +
     '<p class="err" id="pbErr" role="alert"></p>' +
     '<div class="modal-actions">' + (updating ? '<button class="btn danger" id="pbUnpub" type="button">Unpublish</button><span style="flex:1"></span>' : "") +
@@ -111,7 +112,7 @@ export function openPublish(ui) {
     go.textContent = "Publishing…";
     const copy = { name: game.name, settings: game.settings, objects: game.objects, gui: game.gui || [], scripts: game.scripts || [],
       files: Object.fromEntries(used.map((id) => [id, game.files[id]])) };
-    api("/hub/publish", { t: me.t, id: game.pub || "", title, desc, game: copy, thumb: thumb || undefined }).then((r) => {
+    api("/hub/publish", { t: me.t, id: game.pub || "", title, desc, game: copy, thumb: thumb || undefined, remixOf: game.remix ? game.remix.of : undefined }).then((r) => {
       go.disabled = false; go.textContent = updating ? "⬆ Update" : "⬆ Publish";
       if (!r.ok) {
         if (r.e === "notyours" || (r.e === "nogame")) { delete game.pub; ui.saveNow(true); }

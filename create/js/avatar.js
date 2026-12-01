@@ -37,7 +37,8 @@ export const DRAW_COLORS = [null, "#111111", "#ffffff", "#a3a8b0", "#e8261c", "#
 //   {s (SHAPES), c "#rrggbb", p [x,y,z] from where it's attached, k [w,h,d] size, r [x,y,z] degrees, g 1 = glows, m 1 = shiny}
 export const SHAPES = { box: "Block", ball: "Ball", cyl: "Tube", cone: "Cone", dome: "Dome", ring: "Ring", wedge: "Ramp", star: "Star", heart: "Heart" };
 export const ATTACH = { head: "Head", body: "Body", hand: "Right hand", handL: "Left hand" };
-export const MAX_WORN = 3, MAX_PIECES = 16;
+export const MAX_WORN = 3, MAX_PIECES = 40; // (no real size limit: 40 pieces, each up to 30 big and 30 away; relay social.js cleanMade matches)
+export const MAX_POS = 30, MAX_SIZE = 30;
 
 const num = (v, lo, hi, d, step) => { v = Number(v); if (!Number.isFinite(v)) return d; v = Math.min(hi, Math.max(lo, v)); return Math.round(v / step) * step; };
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -46,7 +47,7 @@ export function sanitizeMade(m) {
   const b = m.b.slice(0, MAX_PIECES).filter((p) => p && SHAPES[p.s]).map((p) => {
     const v = (arr, i, lo, hi, d, step) => r2(num(Array.isArray(arr) ? arr[i] : d, lo, hi, d, step));
     const out = { s: p.s, c: /^#[0-9a-fA-F]{6}$/.test(p.c || "") ? p.c.toLowerCase() : "#ffc531",
-      p: [0, 1, 2].map((i) => v(p.p, i, -2.5, 2.5, 0, 0.01)), k: [0, 1, 2].map((i) => v(p.k, i, 0.05, 3, 0.4, 0.01)), r: [0, 1, 2].map((i) => v(p.r, i, -180, 180, 0, 1)) };
+      p: [0, 1, 2].map((i) => v(p.p, i, -MAX_POS, MAX_POS, 0, 0.01)), k: [0, 1, 2].map((i) => v(p.k, i, 0.05, MAX_SIZE, 0.4, 0.01)), r: [0, 1, 2].map((i) => v(p.r, i, -180, 180, 0, 1)) };
     if (p.g) out.g = 1;
     if (p.m) out.m = 1;
     return out;
@@ -64,8 +65,8 @@ export function sanitizeAvatar(a) {
   if (okArt(a.art)) out.art = a.art;
   else if (out.top === "draw") out.top = "plain";
   if (okArt(a.pantsArt)) out.pantsArt = a.pantsArt;
-  // body shape (Body tab sliders): width 0.8 (skinny) .. 1.6 (super wide), round 0 (blocky) .. 1 (super round)
-  if (typeof a.width === "number" && Number.isFinite(a.width) && Math.abs(a.width - 1) > 0.004) out.width = r2(Math.min(1.6, Math.max(0.8, a.width)));
+  // body shape (Body tab sliders): width 0.5 (skinny) .. 4 (HUGE), round 0 (blocky) .. 1 (super round)
+  if (typeof a.width === "number" && Number.isFinite(a.width) && Math.abs(a.width - 1) > 0.004) out.width = r2(Math.min(4, Math.max(0.5, a.width)));
   if (typeof a.round === "number" && Number.isFinite(a.round) && a.round > 0.004) out.round = r2(Math.min(1, Math.max(0, a.round)));
   const made = Array.isArray(a.made) ? a.made.map(sanitizeMade).filter(Boolean).slice(0, MAX_WORN) : [];
   if (made.length) out.made = made;

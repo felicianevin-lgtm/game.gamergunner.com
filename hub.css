@@ -290,3 +290,4 @@ h2.row-title small { font: 400 14px "Inter", sans-serif; color: var(--dim); }
 .fullplay .fp-bar button { font: 600 14px Inter, sans-serif; color: #fff; background: rgba(10,14,20,.82); border: 1px solid rgba(255,255,255,.25); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
 .fullplay .fp-bar button:hover { background: rgba(40,50,64,.95); }
 body.playing { overflow: hidden; }
+.game-page .by.remix-by { margin-top: -12px; font-size: 14px; }

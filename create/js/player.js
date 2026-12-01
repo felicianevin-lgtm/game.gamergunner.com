@@ -27,7 +27,8 @@ else api("/hub/game/" + id).then((r) => {
   game.name = r.card.title;
   document.title = r.card.title + " | GunnerVerse";
   $("loadTitle").textContent = r.card.title;
-  $("loadBy").textContent = "by @" + r.card.by;
+  $("loadBy").textContent = "by @" + r.card.by + (r.card.remixOf ? " · 🔀 remix of " + r.card.remixOf.title + " by @" + r.card.remixOf.by : "") + (r.card.orig && r.card.remixOf && r.card.orig.id !== r.card.remixOf.id ? " · ⭐ original by @" + r.card.orig.by : "");
+  $("remixLink").href = "./?remix=" + encodeURIComponent(id); $("remixLink").classList.remove("hidden"); // (🔀 make your own version in the Studio)
   $("btnStart").classList.remove("hidden"); $("friends").classList.remove("hidden");
   if (server) $("btnStart").textContent = "▶ Join your friend's server (" + server.code + ")";
   $("btnStart").focus();

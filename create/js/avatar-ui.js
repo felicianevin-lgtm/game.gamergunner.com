@@ -7,7 +7,7 @@ import * as THREE from "../vendor/three.module.js";
 import { OrbitControls } from "../vendor/OrbitControls.js";
 import { TransformControls } from "../vendor/TransformControls.js";
 import { buildAvatar, animateAvatar, loadAvatar, saveAvatar, sanitizeAvatar, sanitizeMade, randomAvatar, avatarPicture, DEFAULT_AVATAR, PALETTE,
-  TOPS, FACES, HAIR, HATS, EYES, BACK, HAND, BUILDS, SUITS, SUIT_FROM, suitsUnlocked, ART, DRAW_COLORS, SHAPES, ATTACH, MAX_WORN, MAX_PIECES } from "./avatar.js";
+  TOPS, FACES, HAIR, HATS, EYES, BACK, HAND, BUILDS, SUITS, SUIT_FROM, suitsUnlocked, ART, DRAW_COLORS, SHAPES, ATTACH, MAX_WORN, MAX_PIECES, MAX_POS, MAX_SIZE } from "./avatar.js";
 
 export { avatarPicture, loadAvatar, sanitizeAvatar };
 
@@ -66,8 +66,8 @@ export function mountAvatarEditor(box, opts) {
   gizmo.addEventListener("objectChange", () => { // (the piece follows the gizmo; the sliders follow too)
     const P = draft && draft.b[sel], m = gizmoMesh; if (!P || !m) return;
     const R2 = (v) => Math.round(v * 100) / 100, cl = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    P.p = [0, 1, 2].map((i) => R2(cl(m.position.getComponent(i), -2.5, 2.5)));
-    P.k = [0, 1, 2].map((i) => R2(cl(Math.abs(m.scale.getComponent(i)), 0.05, 3)));
+    P.p = [0, 1, 2].map((i) => R2(cl(m.position.getComponent(i), -MAX_POS, MAX_POS)));
+    P.k = [0, 1, 2].map((i) => R2(cl(Math.abs(m.scale.getComponent(i)), 0.05, MAX_SIZE)));
     P.r = ["x", "y", "z"].map((a) => Math.round(m.rotation[a] * 180 / Math.PI));
     syncSliders();
   });
@@ -160,7 +160,7 @@ export function mountAvatarEditor(box, opts) {
       if (key === "suit") html += '<p class="av-hint">Suits change your whole avatar. Win them in games: escape <a href="backrooms/">The Backrooms</a> to unlock the hazmat suit and the monster.</p>';
       if (key === "top") html += '<p class="av-hint">Want your own design? Paint one in <button type="button" class="linkish" data-go="draw">🎨 Draw</button>.</p>';
     }
-    if (tab === "body") html += '<div class="av-colors"><b>Width</b><div><input type="range" min="0.8" max="1.6" step="0.05" data-shape="width" value="' + (av.width || 1) + '" style="width:100%"></div></div>' +
+    if (tab === "body") html += '<div class="av-colors"><b>Width</b><div><input type="range" min="0.5" max="4" step="0.05" data-shape="width" value="' + (av.width || 1) + '" style="width:100%"></div></div>' +
       '<div class="av-colors"><b>Round</b><div><input type="range" min="0" max="1" step="0.05" data-shape="round" value="' + (av.round || 0) + '" style="width:100%"></div></div>';
     if (tab === "pants" && av.pantsArt) html += '<p class="av-hint">Your pants drawing is on. Change it in <button type="button" class="linkish" data-go="draw">🎨 Draw</button>.</p>';
     if (tab === "hat") html += '<p class="av-hint">Build your own hat in <button type="button" class="linkish" data-go="make">🛠️ Build</button>.</p>';
@@ -295,12 +295,12 @@ export function mountAvatarEditor(box, opts) {
     el.querySelectorAll("[data-pub]").forEach((b) => (b.onclick = async () => {
       const m = locker.find((x) => x.i === b.dataset.pub); if (!m) return;
       if (!signedIn() || !opts.api) { alert(API_ERR.signin); return; }
-      const name = prompt("Publish it so everyone can find it in 🌍 Everyone's and wear it.\nWhat's it called?", m.n);
+      const name = prompt("Send it in so everyone can find it in 🌍 Everyone's and wear it.\nThe GunnerVerse dev checks it first, then it shows up for everyone.\nWhat's it called?", m.n);
       if (name == null) return;
       b.disabled = true; b.textContent = "…";
       try {
         const r = await opts.api("/hub/share", { t: opts.me().t, kind: "cos", name: name.trim().slice(0, 30), thing: { made: { i: m.i, a: m.a, b: m.b } }, thumb: await smallPic(m) });
-        if (r && r.ok) { pub = null; alert("🌍 Published! Everyone can wear it now. (It's in 🌍 Everyone's.)"); }
+        if (r && r.ok) { pub = null; alert(r.pending ? "📨 Sent in! The GunnerVerse dev will check it. Once it's approved, everyone can find it in 🌍 Everyone's." : "🌍 Published! Everyone can wear it now. (It's in 🌍 Everyone's.)"); }
         else alert(API_ERR[r && r.e] || "That didn't work. Try again in a bit.");
       } catch { alert("Couldn't reach the server. Try again in a bit."); }
       drawItems();
@@ -349,8 +349,8 @@ export function mountAvatarEditor(box, opts) {
     items().querySelectorAll("[data-sl]").forEach((inp) => { const [, w, i, , , , flip] = SL[Number(inp.dataset.sl)]; inp.value = (flip ? -1 : 1) * P[w][i]; });
   }
   const SL = [ // [label, which list, index, min, max, step, flip]  (the avatar faces -z, so "Front" is -z)
-    ["Left ↔ Right", "p", 0, -2.5, 2.5, 0.02, true], ["Down ↔ Up", "p", 1, -2.5, 2.5, 0.02], ["Back ↔ Front", "p", 2, -2.5, 2.5, 0.02, true],
-    ["Width", "k", 0, 0.05, 3, 0.01], ["Height", "k", 1, 0.05, 3, 0.01], ["Depth", "k", 2, 0.05, 3, 0.01],
+    ["Left ↔ Right", "p", 0, -MAX_POS, MAX_POS, 0.02, true], ["Down ↔ Up", "p", 1, -MAX_POS, MAX_POS, 0.02], ["Back ↔ Front", "p", 2, -MAX_POS, MAX_POS, 0.02, true],
+    ["Width", "k", 0, 0.05, MAX_SIZE, 0.01], ["Height", "k", 1, 0.05, MAX_SIZE, 0.01], ["Depth", "k", 2, 0.05, MAX_SIZE, 0.01],
     ["Tip forward", "r", 0, -180, 180, 1, true], ["Turn", "r", 1, -180, 180, 1], ["Lean sideways", "r", 2, -180, 180, 1],
   ];
   function drawEditor() {
@@ -398,7 +398,7 @@ export function mountAvatarEditor(box, opts) {
     el.querySelectorAll("[data-sl]").forEach((inp) => (inp.oninput = () => { const [, w, i, , , , flip] = SL[Number(inp.dataset.sl)]; P[w][i] = (flip ? -1 : 1) * Number(inp.value); rebuild(); }));
     el.querySelector("#mkGlow").onchange = (e) => { if (e.target.checked) P.g = 1; else delete P.g; rebuild(); };
     el.querySelector("#mkShiny").onchange = (e) => { if (e.target.checked) P.m = 1; else delete P.m; rebuild(); };
-    el.querySelector("#mkCopy").onclick = () => { if (draft.b.length >= MAX_PIECES) return; const c = JSON.parse(JSON.stringify(P)); c.p[0] = Math.min(2.5, c.p[0] + 0.3); draft.b.push(c); sel = draft.b.length - 1; redraw(); };
+    el.querySelector("#mkCopy").onclick = () => { if (draft.b.length >= MAX_PIECES) return; const c = JSON.parse(JSON.stringify(P)); c.p[0] = Math.min(MAX_POS, c.p[0] + 0.3); draft.b.push(c); sel = draft.b.length - 1; redraw(); };
     el.querySelector("#mkMirror").onclick = () => { if (draft.b.length >= MAX_PIECES) return; const c = JSON.parse(JSON.stringify(P)); c.p[0] = -c.p[0]; c.r[1] = -c.r[1]; c.r[2] = -c.r[2]; draft.b.push(c); sel = draft.b.length - 1; redraw(); };
     el.querySelector("#mkDel").onclick = () => { draft.b.splice(sel, 1); sel = Math.max(0, Math.min(sel, draft.b.length - 1)); redraw(); };
   }

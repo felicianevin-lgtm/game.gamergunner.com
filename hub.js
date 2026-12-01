@@ -576,6 +576,12 @@
     if (fp) fp.onclick = function () { play(feat); };
   }
 
+  // 🔀 who a remix came from: "Remix of <game> by @maker" (+ "Original: <game> by @first maker" when it's a remix of a remix)
+  function remixCredit(g) {
+    if (!g.remixOf) return g.remixes ? '<p class="by remix-by">🔀 Remixed ' + g.remixes + " time" + (g.remixes === 1 ? "" : "s") + "</p>" : "";
+    var link = function (x) { return '<a href="#/game/' + esc(x.id) + '">' + esc(x.title) + '</a> by <a href="#/u/' + esc(x.by) + '">@' + esc(x.by) + "</a>"; };
+    return '<p class="by remix-by">🔀 Remix of ' + link(g.remixOf) + "</p>" + (g.orig && g.orig.id !== g.remixOf.id ? '<p class="by remix-by">⭐ Original game: ' + link(g.orig) + "</p>" : "");
+  }
   function pageGame(id) {
     setNav("");
     if (!loaded) { main.innerHTML = '<p class="empty">Loading…</p>'; return; }
@@ -583,9 +589,10 @@
     if (!g) { main.innerHTML = '<a class="back" href="#/">← All games</a><p class="empty">We couldn\'t find that game. It might have been removed.</p>'; return; }
     var on = !!liked[g.id];
     main.innerHTML = '<a class="back" href="#/">← All games</a><div class="game-page"><div>' + thumb(g) + "</div><div>" +
-      "<h1>" + esc(g.title) + '</h1><p class="by">by ' + (g.official ? "@" + esc(g.by) + '<span class="badge">✔ Official</span>' : '<a href="#/u/' + esc(g.by) + '">@' + esc(g.by) + "</a>") + "</p>" +
+      "<h1>" + esc(g.title) + '</h1><p class="by">by ' + (g.official ? "@" + esc(g.by) + '<span class="badge">✔ Official</span>' : '<a href="#/u/' + esc(g.by) + '">@' + esc(g.by) + "</a>") + "</p>" + remixCredit(g) +
       '<div class="actions"><button class="btn big" id="gPlay" type="button">▶ Play</button>' +
-      '<button class="btn big ghost like' + (on ? " on" : "") + '" id="gLike" type="button" aria-pressed="' + on + '">👍 ' + (on ? "Liked" : "Like") + "</button></div>" +
+      '<button class="btn big ghost like' + (on ? " on" : "") + '" id="gLike" type="button" aria-pressed="' + on + '">👍 ' + (on ? "Liked" : "Like") + "</button>" +
+      (!g.official && g.id !== "gunnerverse" ? '<a class="btn big ghost" id="gRemix" href="create/?remix=' + encodeURIComponent(g.id) + '" title="Make your own version of this game in GunnerVerse Studio">🔀 Remix</a>' : "") + "</div>" +
       '<div class="stat-boxes"><div class="stat-box"><b>' + short(playing[g.id] || 0) + '</b><span>playing now</span></div>' +
       '<div class="stat-box"><b>' + short(g.likes) + '</b><span>likes</span></div><div class="stat-box"><b>' + short(g.plays) + "</b><span>plays</span></div></div>" +
       '<p class="desc">' + esc(g.desc) + "</p>" +
@@ -685,6 +692,8 @@
       }).join("");
       main.innerHTML = '<h1 class="page-title">🛠 Dev menu</h1><h2 class="row-title">Reported games <small>' + (r.reports || []).length + "</small></h2>" +
         (rows ? '<div class="people">' + rows + "</div>" : '<p class="empty">No reports. 🎉</p>') +
+        '<h2 class="row-title">🧢 Cosmetics waiting for approval <small id="cpCount"></small></h2><p class="tip">Avatar cosmetics players sent in for everyone. Approve = everyone can find and wear it.</p><div id="cpList"><p class="empty">Loading…</p></div>' +
+        '<h2 class="row-title">🔎 All cosmetics <small id="caCount"></small></h2><form class="add-friend" id="caForm" onsubmit="return false"><label for="caQ">Search by each cosmetic’s name or who made it</label><div class="add-row"><input id="caQ" maxlength="30" placeholder="name or @username"></div></form><div id="caList"><p class="empty">Loading…</p></div>' +
         '<h2 class="row-title">🏆 Mud Valley build contest <small id="mvCount"></small></h2><p class="tip">Rides players built from parts and entered. Pick up to 3 winners: they get sold at Valley Motors for everyone.</p><div id="mvList"><p class="empty">Loading…</p></div>' +
         '<h2 class="row-title">💡 Player ideas <small id="ideaCount"></small></h2><div id="ideaList"><p class="empty">Loading…</p></div>' +
         '<h2 class="row-title">Ban a player</h2><form class="add-friend" id="bnForm"><label for="bnUser">Username (blocks just that account from GunnerVerse and the game, not the Wi-Fi it plays on)</label><div class="add-row"><input id="bnUser" maxlength="17" placeholder="@username">' +
@@ -731,6 +740,37 @@
         }).catch(function () { var box = document.getElementById("ideaList"); if (box) box.innerHTML = '<p class="err">Couldn’t load the ideas.</p>'; });
       };
       drawIdeas();
+      // 🧢 avatar cosmetics: approve the waiting ones; search all of them by name / maker, remove one, ban its maker
+      var cosAll = { pending: [], live: [] };
+      var cosRow = function (x, waiting) {
+        return '<div class="person"><span class="person-main"><img class="avatar" alt="" style="border-radius:8px;object-fit:cover" src="' + esc(RELAY + "/hub/sthumb/" + x.id) + '"><span><b>' + esc(x.name) + "</b><small>by @" + esc(x.by) + " · " + new Date(x.created).toLocaleDateString() + (waiting ? "" : " · " + (x.uses || 0) + " gets") + "</small></span></span>" +
+          '<div class="person-btns">' + (waiting ? '<button class="btn small" data-capp="' + esc(x.id) + '">✓ Approve</button>' : "") +
+          '<button class="btn small danger" data-crm="' + esc(x.id) + '">' + (waiting ? "✗ Reject" : "Remove") + '</button><button class="btn small danger" data-cban="' + esc(x.by) + '">Ban @' + esc(x.by) + "</button></div></div>";
+      };
+      var wireCos = function (box) {
+        var go = function (sel, fn) { Array.prototype.forEach.call(box.querySelectorAll(sel), function (el) { el.onclick = function () { if (sel !== "[data-capp]" && !confirm(el.textContent + "?")) return; el.disabled = true; fn(el).then(drawCos, drawCos); }; }); };
+        go("[data-capp]", function (el) { return call("/hub/admin/cos-approve", { id: el.getAttribute("data-capp") }); });
+        go("[data-crm]", function (el) { return call("/hub/admin/remove", { g: "s:" + el.getAttribute("data-crm") }); });
+        go("[data-cban]", function (el) { return fetch(RELAY + "/ban", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: pw, u: el.getAttribute("data-cban") }) }).then(function (r) { return r.json(); }).then(drawBans); });
+      };
+      var drawCosSearch = function () {
+        var box = document.getElementById("caList"), cnt = document.getElementById("caCount"), q = ((document.getElementById("caQ") || {}).value || "").trim().replace(/^@/, "").toLowerCase(); if (!box) return;
+        var hits = cosAll.live.filter(function (x) { return !q || (x.name + " " + x.by).toLowerCase().indexOf(q) >= 0; });
+        if (cnt) cnt.textContent = cosAll.live.length + " live";
+        box.innerHTML = hits.length ? '<div class="people">' + hits.slice(0, 60).map(function (x) { return cosRow(x, false); }).join("") + "</div>" + (hits.length > 60 ? '<p class="tip">Showing 60 of ' + hits.length + '. Type more to narrow it down.</p>' : "") : '<p class="empty">' + (q ? "No cosmetics match that." : "No cosmetics yet.") + "</p>";
+        wireCos(box);
+      };
+      var drawCos = function () {
+        call("/hub/admin/cosmetics").then(function (d) {
+          cosAll = { pending: (d && d.pending) || [], live: (d && d.live) || [] };
+          var box = document.getElementById("cpList"), cnt = document.getElementById("cpCount"); if (!box) return;
+          if (cnt) cnt.textContent = cosAll.pending.length;
+          box.innerHTML = cosAll.pending.length ? '<div class="people">' + cosAll.pending.map(function (x) { return cosRow(x, true); }).join("") + "</div>" : '<p class="empty">Nothing waiting. 🎉</p>';
+          wireCos(box); drawCosSearch();
+        }).catch(function () { var box = document.getElementById("cpList"); if (box) box.innerHTML = '<p class="err">Couldn’t load the cosmetics.</p>'; });
+      };
+      drawCos();
+      document.getElementById("caQ").oninput = drawCosSearch;
       // 🏆 Mud Valley builds: review them, pick 3 winners (they show up in the game's dealership)
       var MV_NAMES = { atv: "Quad", bike: "Dirt bike", sportquad: "Sport quad", bigquad: "Big quad", bike450: "Race dirt bike", pickup: "Pickup", jeep: "Jeep", buggy: "Dune buggy", sports: "Sports car", hyper: "Hypercar", minitruck: "Mini truck", ranch: "Ranch truck", trailboss: "Lifted truck", prerunner: "Prerunner", monster: "Monster truck", swamp: "Swamp truck", dumper: "Dump truck", crew: "Crew cab pickup", foxhatch: "80s hatchback", sxs: "Side-by-side", sxs4: "4-door side-by-side", drift: "Drift coupe", pitbike: "Pit bike", bike125: "125 dirt bike", sport300: "300 sport bike", super1000: "1000 superbike" };
       var mvRow = function (x, win) {

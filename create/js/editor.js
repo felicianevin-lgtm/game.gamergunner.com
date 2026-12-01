@@ -2152,7 +2152,21 @@ refreshFiles().catch(() => {});
 let last = null;
 try { last = localStorage.getItem("gv_studio_last"); } catch {}
 const g0 = last && loadGame(last);
-if (/[?&]new=backrooms\b/.test(location.search)) { openGame(makeGame("backrooms")); dirty = true; saveNow(); history.replaceState(null, "", location.pathname + location.search.replace(/[?&]new=backrooms\b/, "").replace(/^&/, "?")); } // (the link that makes a Backrooms game - game.js BACKROOMS)
+const remixId = (location.search.match(/[?&]remix=([a-z0-9]{8,16})\b/) || [])[1];
+if (remixId) { // (🔀 the Remix button on a player game: a copy of it to add stuff to, that always credits the maker)
+  openGame(g0 || makeGame("baseplate"));
+  history.replaceState(null, "", location.pathname);
+  api("/hub/game/" + remixId).then((r) => {
+    if (!r || !r.ok) { alert("That game couldn't be loaded for remixing. It might not be on GunnerVerse anymore."); return; }
+    const c = r.card, orig = c.orig || { id: c.id, title: c.title, by: c.by };
+    openGame({ ...r.game, id: uid(), name: (c.title + " Remix").slice(0, 40), created: Date.now(), updated: Date.now(), remix: { of: c.id, title: c.title, by: c.by, orig } });
+    dirty = true; saveNow();
+    openModal('<h2>🔀 Remixing "' + esc(c.title) + '"</h2><p>This is your own copy of <b>' + esc(c.title) + "</b> by <b>@" + esc(c.by) + "</b>" + (orig.id !== c.id ? " (first made by <b>@" + esc(orig.by) + "</b>)" : "") + ". Everything from the game is here: add stuff, change stuff, make it a whole new game!</p>" +
+      '<p>When you publish it, GunnerVerse always shows who made the original and that you remixed it.</p><div class="modal-actions"><button class="btn go" id="rmxGo">Start remixing</button></div>');
+    $("rmxGo").onclick = closeModal;
+  }).catch(() => alert("Couldn't reach GunnerVerse to load that game."));
+}
+else if (/[?&]new=backrooms\b/.test(location.search)) { openGame(makeGame("backrooms")); dirty = true; saveNow(); history.replaceState(null, "", location.pathname + location.search.replace(/[?&]new=backrooms\b/, "").replace(/^&/, "?")); } // (the link that makes a Backrooms game - game.js BACKROOMS)
 else if (g0) openGame(g0);
 else { openGame(makeGame("baseplate")); dirty = false; openGames(true); }
 frame();

@@ -54,6 +54,12 @@ export function sanitize(g) {
   if (/^[a-z0-9]{12}$/.test(g.shared || "")) out.shared = g.shared; // (👥 a shared studio: its id on the relay, collab.js)
   if (/^[a-z0-9]{8,16}$/.test(g.pub || "")) out.pub = g.pub; // (published: the game's id on the GunnerVerse home page)
   if (g.desc) out.desc = String(g.desc).slice(0, 300);
+  // 🔀 a REMIX of someone's published game: the game it came from (of) + the very first game in the chain (orig).
+  // (Publish sends `of`; the relay fills in the real names from the cards, publish.js.)
+  if (g.remix && typeof g.remix === "object" && /^[a-z0-9]{8,16}$/.test(g.remix.of || "")) {
+    const who = (x) => ({ id: /^[a-z0-9]{8,16}$/.test((x && x.id) || "") ? x.id : "", title: String((x && x.title) || "").slice(0, 40), by: String((x && x.by) || "").slice(0, 20) });
+    out.remix = { of: g.remix.of, title: String(g.remix.title || "").slice(0, 40), by: String(g.remix.by || "").slice(0, 20), orig: who(g.remix.orig) };
+  }
   out.gui = sanitizeGui(g.gui); // (screen GUI: labels, buttons, panels, pictures, the dev menu button)
   out.files = {};
   for (const [id, f] of Object.entries(g.files && typeof g.files === "object" ? g.files : {}).slice(0, 40)) {
