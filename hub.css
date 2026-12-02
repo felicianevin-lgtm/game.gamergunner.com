@@ -324,3 +324,24 @@ body.av-building { overflow: hidden; }
 .fullplay .fp-bar button:hover { background: rgba(40,50,64,.95); }
 body.playing { overflow: hidden; }
 .game-page .by.remix-by { margin-top: -12px; font-size: 14px; }
+
+/* ---------- 🛠 Dev menu 3D viewer (create/js/modview.js): contest builds + cosmetics waiting for approval ---------- */
+.thumb3d { padding: 0; border: 0; background: none; cursor: pointer; flex: none; }
+button.thumb3d.avatar { font-size: 15px; border-radius: 8px; }
+body.mv3d-on { overflow: hidden; }
+.mv3d { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: auto 1fr auto; background: #0b1016; }
+.mv3d-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--edge); background: var(--panel); }
+.mv3d-title b { display: block; font: 400 20px var(--display); }
+.mv3d-title small { color: var(--dim); }
+.mv3d-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.mv3d-stage { position: relative; min-height: 0; }
+.mv3d-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.mv3d-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; color: var(--dim); text-align: center; padding: 0 16px; }
+.mv3d-msg.err { color: var(--red); }
+.mv3d-foot { padding: 10px 16px 12px; border-top: 1px solid var(--edge); background: var(--panel); }
+.mv3d-info { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.mv3d-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--edge); font-size: 13px; }
+.mv3d-chip i { width: 14px; height: 14px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, .3); }
+.mv3d-chip.dim { color: var(--dim); }
+.mv3d-hint { margin: 0; color: var(--dim); font-size: 12px; }
+@media (max-width: 600px) { .mv3d-top { padding: 8px 12px; } .mv3d-title b { font-size: 17px; } .mv3d-btns .btn.small { padding: 0 10px; } }

@@ -27,6 +27,32 @@
 
   var games = [], playing = {}, loaded = false, loadError = "";
   var me = readAccount(), liked = {}, banned = false;
+  // A banned player's devices can't log in or sign up until they're unbanned (relay index.js usersStore "bd:").
+  // gg_dev = this browser's random id; gg_banned = 1 while the relay says this device is banned.
+  function deviceId() {
+    try {
+      var d = localStorage.getItem("gg_dev");
+      if (!/^[0-9a-f]{32}$/.test(d || "")) { var a = new Uint8Array(16); crypto.getRandomValues(a); d = Array.prototype.map.call(a, function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); localStorage.setItem("gg_dev", d); }
+      return d;
+    } catch (e) { return ""; }
+  }
+  var devBan = false;
+  try { devBan = localStorage.getItem("gg_banned") === "1"; } catch (e) {}
+  function setDevBan(on) {
+    on = !!on; if (on === devBan) return;
+    devBan = on;
+    try { if (on) localStorage.setItem("gg_banned", "1"); else localStorage.removeItem("gg_banned"); } catch (e) {}
+    drawAccount();
+  }
+  function bannedModal() {
+    openModal('<h2 id="modalTitle">🚫 You’re banned</h2><p>This device was used by a banned GunnerVerse account, so it can’t log in or make new accounts until the Gamer Gunner team unbans it.</p>' +
+      "<p>You can still play the games without an account.</p>" +
+      '<div class="modal-actions"><button class="btn" id="bmOk">OK</button></div>');
+    document.getElementById("bmOk").onclick = closeModal;
+  }
+  function checkDevice() { // (are we still banned? the dev may have unbanned us)
+    api("/who", { t: me ? me.t : "", dv: deviceId() }).then(function (r) { if (r && "d" in r) setDevBan(r.d); }).catch(function () {});
+  }
   var social = null, socialTimer = 0; // the last /social/state answer (friends, requests, blocked)
 
   // ---------------------------------------------------------------- helpers
@@ -75,6 +101,7 @@
     route();
   }
   function openLogin(back) {
+    if (devBan) { bannedModal(); return; }
     openModal('<h2 id="modalTitle">Log in</h2><p>Use the username and password you made.</p><form id="liForm">' +
       '<label class="field"><span>Username</span><input id="liUser" maxlength="17" autocomplete="username" autocapitalize="off" spellcheck="false"></label>' +
       '<label class="field"><span>Password</span><input id="liPw" type="password" maxlength="64" autocomplete="current-password"></label>' +
@@ -90,7 +117,7 @@
       if (!USER_RE.test(u)) { err.textContent = "Type your username (3 to 16 letters, numbers or _)."; return; }
       if (!p) { err.textContent = "Type your password."; return; }
       go.disabled = true; go.textContent = "Checking…"; err.textContent = "";
-      passKey(u, p).then(function (pw) { return api("/login", { u: u, pw: pw }); }).then(function (r) {
+      passKey(u, p).then(function (pw) { return api("/login", { u: u, pw: pw, dv: deviceId() }); }).then(function (r) {
         go.disabled = false; go.textContent = "Log in";
         if (r.ok) {
           try { localStorage.removeItem("gv_avatar"); } catch (x) {} // (your avatar comes from your account)
@@ -100,6 +127,7 @@
           checkAccount(); location.hash = "#/me"; route();
           return;
         }
+        if (r.e === "banned") { setDevBan(true); bannedModal(); return; }
         err.textContent = {
           wrong: "That username or password isn't right.", nopass: "That account doesn't have a password yet. Open it on the device where you made it and add one in Profile.",
           locked: "Too many wrong tries. Wait 15 minutes and try again.", banned: "This account is banned.", slowdown: "Too many tries. Wait a minute.",
@@ -173,6 +201,11 @@
 
   // ---------------------------------------------------------------- account (top right)
   function drawAccount() {
+    if (!me && devBan) {
+      accountBox.innerHTML = '<button class="btn danger" id="bannedBtn" type="button">🚫 Banned</button>';
+      document.getElementById("bannedBtn").onclick = bannedModal;
+      return;
+    }
     if (!me) {
       accountBox.innerHTML = '<button class="btn ghost" id="loginBtn" type="button">Log in</button><button class="btn" id="signupBtn" type="button">Sign up</button>';
       document.getElementById("signupBtn").onclick = function () { openSignup(); };
@@ -186,10 +219,11 @@
 
   function checkAccount() {
     if (!me) return;
-    api("/hub/me", { t: me.t }).then(function (r) {
+    api("/hub/me", { t: me.t, dv: deviceId() }).then(function (r) {
       if (r.ok) {
         liked = {}; (r.liked || []).forEach(function (id) { liked[id] = 1; });
         banned = !!r.b; hasPass = !!r.p;
+        if (banned) setDevBan(true);
         if (r.u && r.u !== me.u) saveAccount({ u: r.u, t: me.t, d: me.d });
         loadSocial();
         route();
@@ -211,6 +245,7 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !modal.classList.contains("hidden")) closeModal(); });
 
   function openSignup(why) {
+    if (devBan) { bannedModal(); return; }
     openModal(
       '<h2 id="modalTitle">Join GunnerVerse</h2>' +
       "<p>" + esc(why || "Pick a username to like games, add friends and publish your own games.") + "</p>" +
@@ -237,9 +272,10 @@
       var p = document.getElementById("suPw").value, bad = passProblem(u, p, document.getElementById("suPw2").value);
       if (bad) { err.textContent = bad; return; }
       err.textContent = ""; go.disabled = true; go.textContent = "Checking…";
-      passKey(u, p).then(function (pw) { return api("/claim", { u: u, pw: pw }); }).then(function (r) {
+      passKey(u, p).then(function (pw) { return api("/claim", { u: u, pw: pw, dv: deviceId() }); }).then(function (r) {
         go.disabled = false; go.textContent = "Create account";
         if (r.ok) { try { localStorage.removeItem("gv_avatar"); } catch (x) {} hasPass = !!r.p; saveAccount({ u: r.u, t: r.t, d: d || r.u }); closeModal(); checkAccount(); route(); return; }
+        if (r.e === "banned") { setDevBan(true); bannedModal(); return; }
         err.textContent = {
           taken: "Somebody already has that username. Try another one!",
           bad: "Usernames are 3 to 16 letters, numbers or _ (no spaces).",
@@ -743,14 +779,25 @@
       // 🧢 avatar cosmetics: approve the waiting ones; search all of them by name / maker, remove one, ban its maker
       var cosAll = { pending: [], live: [] };
       var cosRow = function (x, waiting) {
-        return '<div class="person"><span class="person-main"><img class="avatar" alt="" style="border-radius:8px;object-fit:cover" src="' + esc(RELAY + "/hub/sthumb/" + x.id) + '"><span><b>' + esc(x.name) + "</b><small>by @" + esc(x.by) + " · " + new Date(x.created).toLocaleDateString() + (waiting ? "" : " · " + (x.uses || 0) + " gets") + "</small></span></span>" +
-          '<div class="person-btns">' + (waiting ? '<button class="btn small" data-capp="' + esc(x.id) + '">✓ Approve</button>' : "") +
+        return '<div class="person"><span class="person-main"><button type="button" class="thumb3d" data-c3d="' + esc(x.id) + '" title="Look at it in 3D"><img class="avatar" alt="" style="border-radius:8px;object-fit:cover" src="' + esc(RELAY + "/hub/sthumb/" + x.id) + '"></button><span><b>' + esc(x.name) + "</b><small>by @" + esc(x.by) + " · " + new Date(x.created).toLocaleDateString() + (waiting ? "" : " · " + (x.uses || 0) + " gets") + "</small></span></span>" +
+          '<div class="person-btns"><button class="btn small ghost" data-c3d="' + esc(x.id) + '">🔍 View in 3D</button>' + (waiting ? '<button class="btn small" data-capp="' + esc(x.id) + '">✓ Approve</button>' : "") +
           '<button class="btn small danger" data-crm="' + esc(x.id) + '">' + (waiting ? "✗ Reject" : "Remove") + '</button><button class="btn small danger" data-cban="' + esc(x.by) + '">Ban @' + esc(x.by) + "</button></div></div>";
       };
       var wireCos = function (box) {
         var go = function (sel, fn) { Array.prototype.forEach.call(box.querySelectorAll(sel), function (el) { el.onclick = function () { if (sel !== "[data-capp]" && !confirm(el.textContent + "?")) return; el.disabled = true; fn(el).then(drawCos, drawCos); }; }); };
         go("[data-capp]", function (el) { return call("/hub/admin/cos-approve", { id: el.getAttribute("data-capp") }); });
         go("[data-crm]", function (el) { return call("/hub/admin/remove", { g: "s:" + el.getAttribute("data-crm") }); });
+        Array.prototype.forEach.call(box.querySelectorAll("[data-c3d]"), function (el) {
+          el.onclick = function () {
+            var id = el.getAttribute("data-c3d"), card = cosAll.pending.concat(cosAll.live).filter(function (x) { return x.id === id; })[0] || {};
+            el.disabled = true;
+            Promise.all([import("./create/js/modview.js"), call("/hub/admin/cos-get", { id: id })]).then(function (r) {
+              el.disabled = false;
+              if (!r[1] || !r[1].ok) { alert("That cosmetic isn't there anymore."); drawCos(); return; }
+              r[0].openCosmeticViewer(r[1].thing, card);
+            }).catch(function () { el.disabled = false; alert("Couldn't open the 3D viewer."); });
+          };
+        });
         go("[data-cban]", function (el) { return fetch(RELAY + "/ban", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ c: pw, u: el.getAttribute("data-cban") }) }).then(function (r) { return r.json(); }).then(drawBans); });
       };
       var drawCosSearch = function () {
@@ -775,9 +822,9 @@
       var MV_NAMES = { atv: "Quad", bike: "Dirt bike", sportquad: "Sport quad", bigquad: "Big quad", bike450: "Race dirt bike", pickup: "Pickup", jeep: "Jeep", buggy: "Dune buggy", sports: "Sports car", hyper: "Hypercar", minitruck: "Mini truck", ranch: "Ranch truck", trailboss: "Lifted truck", prerunner: "Prerunner", monster: "Monster truck", swamp: "Swamp truck", dumper: "Dump truck", crew: "Crew cab pickup", foxhatch: "80s hatchback", sxs: "Side-by-side", sxs4: "4-door side-by-side", drift: "Drift coupe", pitbike: "Pit bike", bike125: "125 dirt bike", sport300: "300 sport bike", super1000: "1000 superbike" };
       var mvRow = function (x, win) {
         var col = "#" + (x.paint || 0).toString(16).padStart(6, "0");
-        return '<div class="person"><span class="person-main"><span class="avatar" style="background:' + col + ';border-radius:8px"></span><span><b>' + esc(x.name) + "</b><small>" + esc(MV_NAMES[x.base] || x.base) + " by " + esc(x.by) +
+        return '<div class="person"><span class="person-main"><button type="button" class="thumb3d avatar" data-mv3d="' + esc(x.id) + '" title="Look at it in 3D" style="background:' + col + ';border-radius:8px">🔍</button><span><b>' + esc(x.name) + "</b><small>" + esc(MV_NAMES[x.base] || x.base) + " by " + esc(x.by) +
           " · engine " + (x.engine | 0) + " · " + esc(x.tires) + " tires · " + esc(x.rims) + " rims" + (x.lift ? " · lift " + x.lift : "") + (x.neon ? " · neon" : "") + " · " + new Date(win ? x.won : x.at).toLocaleDateString() + "</small></span></span>" +
-          '<div class="person-btns">' + (win ? '<button class="btn small danger" data-mvunwin="' + esc(x.id) + '">Remove winner</button>' : '<button class="btn small" data-mvwin="' + esc(x.id) + '">⭐ Pick as winner</button><button class="btn small ghost" data-mvdel="' + esc(x.id) + '">Delete</button>') + "</div></div>";
+          '<div class="person-btns"><button class="btn small ghost" data-mv3d="' + esc(x.id) + '">🔍 View in 3D</button>' + (win ? '<button class="btn small danger" data-mvunwin="' + esc(x.id) + '">Remove winner</button>' : '<button class="btn small" data-mvwin="' + esc(x.id) + '">⭐ Pick as winner</button><button class="btn small ghost" data-mvdel="' + esc(x.id) + '">Delete</button>') + "</div></div>";
       };
       var drawMV = function () {
         fetch(RELAY + "/mv/builds", { headers: hdr }).then(function (r) { return r.json(); }).then(function (d) {
@@ -787,6 +834,14 @@
           box.innerHTML = '<h3>⭐ Winners (' + w.length + '/3)</h3>' + (w.length ? '<div class="people">' + w.map(function (x) { return mvRow(x, true); }).join("") + "</div>" : '<p class="empty">No winners picked yet.</p>') +
             '<h3>Entries</h3>' + (b.length ? '<div class="people">' + b.map(function (x) { return mvRow(x, false); }).join("") + "</div>" : '<p class="empty">No builds entered yet.</p>');
           var go = function (sel, fn) { Array.prototype.forEach.call(box.querySelectorAll(sel), function (el) { el.onclick = function () { el.disabled = true; fn(el).then(function (r) { return r.json(); }).then(function (r) { if (r && r.e === "full") alert("You already picked 3 winners. Remove one first."); drawMV(); }, drawMV); }; }); };
+          Array.prototype.forEach.call(box.querySelectorAll("[data-mv3d]"), function (el) {
+            el.onclick = function () {
+              var id = el.getAttribute("data-mv3d"), x = b.concat(w).filter(function (y) { return y.id === id; })[0];
+              if (!x) return;
+              el.disabled = true;
+              import("./create/js/modview.js").then(function (m) { el.disabled = false; m.openBuildViewer(x); }).catch(function () { el.disabled = false; alert("Couldn't open the 3D viewer."); });
+            };
+          });
           go("[data-mvwin]", function (el) { return fetch(RELAY + "/mv/win", { method: "POST", headers: hdr, body: JSON.stringify({ id: el.getAttribute("data-mvwin") }) }); });
           go("[data-mvdel]", function (el) { return fetch(RELAY + "/mv/builds?id=" + encodeURIComponent(el.getAttribute("data-mvdel")), { method: "DELETE", headers: hdr }); });
           go("[data-mvunwin]", function (el) { return fetch(RELAY + "/mv/winners?id=" + encodeURIComponent(el.getAttribute("data-mvunwin")), { method: "DELETE", headers: hdr }); });
@@ -863,5 +918,6 @@
   route();
   loadGames().then(route);
   checkAccount();
+  checkDevice();
   setTimeout(function () { loadAV().then(function (m) { if (m) { drawAccount(); drawSide(); if (!/^#\/(avatar|create)/.test(location.hash)) route(); } }); }, 600); // (avatar pictures)
 })();

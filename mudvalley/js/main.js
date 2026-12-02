@@ -9,7 +9,7 @@ import * as THREE from "/create/vendor/three.module.js";
 import { buildWorld, makeSky, animateWorld, recolorMarker, makeMarker, MARINA } from "./world.js";
 import { groundAt, mapCanvas, PATHS, SURF, nearestRoad, waterDepth, speedLimitAt, mudDepthAt } from "./terrain.js";
 import { PLACES, HOUSES, WATER_Y, EDGE } from "./layout.js";
-import { vehicleById, buildCar, applyLook, animateCar, newCar, brokenCar, PAINTS, loadBikeModel, BEDS, FLATBED_PRICE, SUSP, BED_LENS, bedOf, modCode, canSnorkel, VEHICLES, rustOf } from "./vehicles.js";
+import { vehicleById, buildCar, applyLook, animateCar, newCar, brokenCar, PAINTS, loadBikeModel, BEDS, FLATBED_PRICE, SUSP, BED_LENS, bedOf, modCode, carFromCode, canSnorkel, VEHICLES, rustOf } from "./vehicles.js";
 import { makeBody, stepCar, placeModel, unflip, retune, makeWalker, stepWalker, bumpPair, speedOf, setPlatforms } from "./physics.js";
 import { buildTrailer, trailerById, makeTrailer, stepTrailer, hitchPoint, goosePoint, couplerPoint, freeSlots, loadOnto, cargoBoxes, makeTowable, trailerBack, stepDoor, RV_DOOR } from "./trailer.js";
 import { makePerson, LOOKS, lookFor, makeRod, makeBlaster, makeTaser, setOutfit } from "./character.js";
@@ -830,7 +830,7 @@ export const GAME = {
   // ---- the build contest: enter a ride you built; the 🛠 Dev menu picks 3 winners, and everyone can buy those here
   enterContest(u) {
     const s = S.cars.find((c) => c.uid === u); if (!s || !s.built) return Promise.resolve(false);
-    const a = account(), b = { base: s.id, name: s.name || "", paint: s.paint, rims: s.rims, tires: s.tires, engine: s.engine, lift: s.lift, neon: s.neon };
+    const a = account(), b = { base: s.id, name: s.name || "", paint: s.paint, rims: s.rims, tires: s.tires, engine: s.engine, lift: s.lift, neon: s.neon, m: modCode(s) }; // (m: light bars, bumpers etc., so the Dev menu sees the whole build)
     return fetch(RELAY + "/mv/build", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ b, by: a ? a.u : "" }) }).then((r) => r.json()).then((r) => {
       if (r.ok) { s.entered = true; save(); SFX.buy(); H.toast("🏆 Entered!", "The GunnerVerse team will look at your build. If it wins, everyone can buy it at Valley Motors!", "good", 4500); return true; }
       H.toast("Couldn't enter it", r.e === "slowdown" ? "You entered a lot of builds. Try again later." : "Try again in a bit.", "warn"); return false;
@@ -841,12 +841,12 @@ export const GAME = {
     const w = (G.winners || [])[i]; if (!w) return false; const v = vehicleById(w.base), price = Math.round(v.price * 1.25 / 100) * 100;
     if (S.cars.length >= slots()) { H.toast("Your garage is full!", "Buy a bigger house to own more rides (or sell one).", "warn"); SFX.nope(); return false; }
     if (!spend(price)) { SFX.nope(); H.toast("Not enough money", "", "warn"); return false; }
-    const s = newCar(w.base, uid()); Object.assign(s, { paint: w.paint, rims: w.rims, tires: w.tires, ownTires: ["street", w.tires], engine: w.engine, maxEngine: w.engine, lift: v.bike ? Math.min(1, w.lift) : w.lift, maxLift: w.lift, neon: w.neon, ownNeon: [0, w.neon], rust: 0, name: w.name, by: w.by });
+    const s = w.m ? Object.assign(carFromCode(w.base, w.m, w.paint), { uid: uid() }) : newCar(w.base, uid()); Object.assign(s, { paint: w.paint, rims: w.rims, tires: w.tires, ownTires: ["street", w.tires], engine: w.engine, maxEngine: w.engine, lift: v.bike ? Math.min(1, w.lift) : w.lift, maxLift: w.lift, neon: w.neon, ownNeon: [0, w.neon], rust: 0, name: w.name, by: w.by });
     s.yaw = Math.PI; const f = freeSpot(-36, 12, Math.PI, 5); s.x = f.x; s.z = f.z; S.cars.push(s); const c = spawnCar(s);
     if (mine()) exitCar(); if (inside()) { interiors.leaveRoom(); applyItem(); H.flash("#fff"); }
     enterCar(c); SFX.buy(); H.bumpMoney(); fx.confetti(s.x, groundAt(s.x, s.z) + 2, s.z, 60); H.banner("NEW RIDE!", w.name + " (built by " + w.by + ")"); save(); return true;
   },
-  winnerPreview(i) { const w = (G.winners || [])[i]; if (w) GAME.showroomCar({ ...newCar(w.base, 0), paint: w.paint, rims: w.rims, tires: w.tires, engine: w.engine, lift: w.lift, neon: w.neon }); },
+  winnerPreview(i) { const w = (G.winners || [])[i]; if (w) GAME.showroomCar({ ...(w.m ? carFromCode(w.base, w.m, w.paint) : newCar(w.base, 0)), paint: w.paint, rims: w.rims, tires: w.tires, engine: w.engine, lift: w.lift, neon: w.neon }); },
   // the flatbed mod (Mud & Chrome → 🛻 Bed): rebuilds the truck with a flat deck (or puts the bed back)
   setFlatbed(on) {
     const c = mine(); if (!c || !BEDS[c.s.id] || !!c.s.flatbed === !!on) return false;
@@ -1313,7 +1313,7 @@ function draw(dt) {
     p.root.visible = !fpOn(); p.root.position.copy(seat); p.root.rotation.set(0, c.b.yaw, 0); p.root.scale.setScalar(0.85);
     p.pose("kick", G.time, Math.min(K.n - 0.001, K.t / KICK) % 1);
   } else if (c && G.me.p.root.visible && !G.kick) { G.me.p.root.visible = false; G.me.p.root.scale.setScalar(1); }
-  { const fp = fpOn(); if (!c) { G.me.p.root.visible = !fp; G.me.p.root.scale.setScalar(G.ride ? 0.85 : 1); } else if (c.m.rider) c.m.rider.root.visible = !fp && !(G.kick && G.kick.c === c); for (const v of G.CARS.values()) if (v.m.cockpit) v.m.cockpit.visible = fp && v === c; } // (first person: the inside of your cab shows) // (first person: you don't see your own head)
+  { const fp = fpOn(); if (!c) { G.me.p.root.visible = !fp; G.me.p.root.scale.setScalar(G.ride ? 0.85 : 1); } else if (c.m.rider) c.m.rider.root.visible = !fp && !(G.kick && G.kick.c === c); for (const v of G.CARS.values()) { if (v.m.cockpit) v.m.cockpit.visible = fp && v === c; if (v.m.scoop) v.m.scoop.visible = v.m.engineLv >= 2 && !(fp && v === c); } } // (first person: the inside of your cab shows, and the hood scoop / blower don't float in front of you) // (first person: you don't see your own head)
   crime.draw(dt, G.time); traffic.draw(dt, G.time); fishing.draw(dt, G.time); mp.draw(dt, G.time); camp.draw(G.time); if (inside()) { interiors.draw(G.time, G.me.w); heist.draw(G.time); } npcs.draw(G.time);
   if (G.robMarks) { const show = S.role === "robber" && !G.race; for (const m of G.robMarks) { m.g.visible = show; if (show) { m.icon.position.y = 2.6 + Math.sin(G.time * 2 + m.x) * 0.2; m.ring.material.opacity = crime.t < m.spot.readyAt ? 0.15 : 0.6 + Math.sin(G.time * 4) * 0.25; } } }
   if (passenger) passenger.pose("wave", G.time);
