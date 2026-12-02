@@ -1,7 +1,7 @@
 // Other players in a published Studio game (live servers, net.js joinLive): their avatars walk around with you, with
 // their names over their heads. Each player still has their own copy of the game (coins, doors, monsters).
 import * as THREE from "../vendor/three.module.js";
-import { buildAvatar, animateAvatar, sanitizeAvatar } from "./avatar.js";
+import { buildAvatar, animateAvatar, sanitizeAvatar, avatarSize } from "./avatar.js";
 import { joinLive } from "./net.js";
 import { poseArm } from "./weapons.js";
 
@@ -30,7 +30,7 @@ export function startOthers(scene, key, me, say, server, arms) {
   function add(id, name, look) {
     remove(id);
     const g = buildAvatar(sanitizeAvatar(look || {}));
-    const tag = nameTag(name); tag.position.y = 3.7; g.add(tag);
+    const tag = nameTag(name); tag.position.y = Math.max(3.7, avatarSize(g).top + 0.5); g.add(tag); // (above a tall skin too)
     g.visible = false; scene.add(g);
     list.set(id, { g, name, at: new THREE.Vector3(), r: 0, seen: false, last: new THREE.Vector3() });
   }

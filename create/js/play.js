@@ -17,7 +17,7 @@ import { buildObject, worldBoxes, boundsBox } from "./world.js";
 import { renderGui } from "./gui.js";
 import { startScripts } from "./scripts.js";
 import { filterText } from "./filter.js";
-import { buildAvatar, animateAvatar, loadAvatar, avatarSize, cameraFit } from "./avatar.js";
+import { buildAvatar, animateAvatar, loadAvatar, avatarSize, cameraFit, avatarBody } from "./avatar.js";
 import { fileUrl, updateMixers, clearMixers } from "./files.js";
 import { animateThing, motionOf, withPlay } from "./motion.js";
 import { playScare, scareSound, stopScare } from "./scare.js";
@@ -29,7 +29,7 @@ import { startingWeapons, weaponDef, heldModel, poseArm, shotModel, weaponFromOb
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const D2R = Math.PI / 180;
-const RADIUS = 0.6, SPHERES = [0.6, 1.5, 2.4]; // the player's body (heights above the feet)
+let RADIUS = 0.6, SPHERES = [0.6, 1.5, 2.4]; // the player's body (heights above the feet); a big skin makes it bigger (avatarBody)
 
 // opts = {onStop(again): again = true when the player pressed "Try again", output(kind, text): the studio's Output box,
 //         live: the published game's id = play together with everyone else playing it (others.js),
@@ -72,7 +72,9 @@ export function startPlay(world, game, opts) {
   const pos = spawnAt.clone(), vel = new THREE.Vector3();
   let grounded = false, groundEnt = null, facing = spawnEnt ? spawnEnt.o.rot[1] * D2R : 0;
   // (camera behind the player; a big avatar (huge cosmetics, a giant skin) makes it back up so you see all of you)
-  const fit = cameraFit(avatarSize(player), camera.fov, 14);
+  const mySize = avatarSize(player), myBody = avatarBody(mySize);
+  RADIUS = myBody.r; SPHERES = myBody.spheres;
+  const fit = cameraFit(mySize, camera.fov, 14, player.userData.headY);
   let camYaw = facing, camPitch = 0.35, camDist = fit.dist;
   let coins = 0, time = 0, won = false, lost = false, driving = null, msgTimer = 0, viewCam = null;
   const mods = { speed: false, jump: false, gravity: false, fly: false, god: false }; // (GUI buttons + dev menu)

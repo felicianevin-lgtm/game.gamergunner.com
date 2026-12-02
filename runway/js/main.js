@@ -204,7 +204,7 @@ let look = loadAvatar();
 const player = buildAvatar(look);
 scene.add(player);
 const size = avatarSize(player);
-const fit = cameraFit(size, camera.fov, 11);
+const fit = cameraFit(size, camera.fov, 11, player.userData.headY); // (aims at your head, wherever your skin puts it)
 const pos = new THREE.Vector3(0, 0, 28), vel = new THREE.Vector3();
 let facing = 0, grounded = true;
 let camYaw = 0, camPitch = 0.32, camDist = fit.dist;

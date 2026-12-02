@@ -226,6 +226,12 @@ export function buildAvatar(cfg) {
   if (wd !== 1) head.scale.set(1 / (1 + (wd - 1) * 0.8), 1, 1 / (1 + (wd - 1) * 0.4)); // (the head stays about the same size)
   g.userData.limbs = { legL, legR, armL, armR };
   g.userData.t = 0;
+  // Your skin decides how tall you stand: super long legs built below your feet lift you up so you stand on them
+  // (and a skin that hides your normal legs with shorter ones brings you down). userData.headY = where your head is now.
+  if ((a.made || []).length) { const b = avatarSize(g).bottom; if (Math.abs(b) > 0.05 && Number.isFinite(b)) body.position.y = -b; }
+  g.updateMatrixWorld(true);
+  g.userData.lift = body.position.y;
+  g.userData.headY = head.getWorldPosition(new THREE.Vector3()).y;
   return g;
 }
 // a round torso: the box pulled toward an egg shape, with a belly that sticks out in front (-z is the front)
@@ -436,10 +442,18 @@ export function avatarSize(g) {
   return { top: box.max.y, bottom: box.min.y, w, mid: (box.max.y + box.min.y) / 2 };
 }
 // Where a third-person camera should look (up from the feet) and how far back it should be to fit the whole avatar.
-export function cameraFit(size, fovDeg, base) {
+// headY (buildAvatar's userData.headY): the camera aims at your head, wherever your skin puts it.
+export function cameraFit(size, fovDeg, base, headY) {
   const tall = size.top - Math.min(0, size.bottom), span = Math.max(tall, size.w * 0.9);
   const dist = (span / 2) / Math.tan(((fovDeg || 60) * Math.PI) / 360) * 1.45 + size.w * 0.35;
-  return { up: Math.max(2.4, size.mid + tall * 0.12), dist: Math.max(base || 14, dist) };
+  return { up: headY ? Math.max(2.4, headY - 0.3) : Math.max(2.4, size.mid + tall * 0.12), dist: Math.max(base || 14, dist) };
+}
+// The body that bumps into things (Studio games, play.js): balls stacked from your feet to the top of your skin,
+// as wide as your look (so big skins collide like they look). {r: ball size, spheres: heights above your feet}
+export function avatarBody(size) {
+  const top = Math.max(2, size.top), r = Math.min(3, Math.max(0.6, size.w * 0.25));
+  const lo = r, hi = Math.max(lo, top - r), n = Math.min(14, Math.max(3, Math.ceil((hi - lo) / (r * 1.4)) + 1));
+  return { r, spheres: Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1)), top };
 }
 
 export function animateAvatar(g, dt, grounded, speed) {
