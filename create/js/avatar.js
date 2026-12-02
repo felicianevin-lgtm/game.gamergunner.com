@@ -34,26 +34,34 @@ export const DEFAULT_AVATAR = { skin: "#e0a878", shirt: "#1b2420", pants: "#1b24
 export const ART = 32;
 export const DRAW_COLORS = [null, "#111111", "#ffffff", "#a3a8b0", "#e8261c", "#ff7a1a", "#ffc531", "#7be03a", "#1fae45", "#13c4c4", "#2f7df6", "#1d2a52", "#a64bf4", "#ff4fa3", "#8b5a2b", "#f6d7b8"];
 // Cosmetics you build (🛠️ Build): {i (id), a (ATTACH), b: [pieces]}; a piece is
-//   {s (SHAPES), c "#rrggbb", p [x,y,z] from where it's attached, k [w,h,d] size, r [x,y,z] degrees, g 1 = glows, m 1 = shiny}
+//   {s (SHAPES), c "#rrggbb", p [x,y,z] from where it's attached, k [w,h,d] size, r [x,y,z] degrees, g 1 = glows, m 1 = shiny,
+//    t (KIT_PARTS: which body part, only in a whole skin)}
 export const SHAPES = { box: "Block", ball: "Ball", cyl: "Tube", cone: "Cone", dome: "Dome", ring: "Ring", wedge: "Ramp", star: "Star", heart: "Heart" };
-export const ATTACH = { head: "Head", body: "Body", hand: "Right hand", handL: "Left hand" };
-export const MAX_WORN = 3, MAX_PIECES = 40; // (no real size limit: 40 pieces, each up to 30 big and 30 away; relay social.js cleanMade matches)
+export const ATTACH = { head: "Head", body: "Body", hand: "Right hand", handL: "Left hand", arms: "Both arms", legs: "Both legs", kit: "🧍 Whole skin" };
+// A whole skin (a: "kit") is one cosmetic with pieces on every body part: each piece says which part it's on (t), and
+// h: 1 hides your normal avatar under it. "Both arms" / "Both legs" put the same pieces on each side (mirrored).
+export const KIT_PARTS = { head: "Head", body: "Body", armL: "Left arm", armR: "Right arm", legL: "Left leg", legR: "Right leg" };
+export const MAX_WORN = 3, MAX_PIECES = 40, MAX_KIT_PIECES = 120; // (no real size limit: each piece up to 30 big and 30 away; relay social.js cleanMade matches)
 export const MAX_POS = 30, MAX_SIZE = 30;
 
 const num = (v, lo, hi, d, step) => { v = Number(v); if (!Number.isFinite(v)) return d; v = Math.min(hi, Math.max(lo, v)); return Math.round(v / step) * step; };
 const r2 = (v) => Math.round(v * 100) / 100;
 export function sanitizeMade(m) {
   if (!m || typeof m !== "object" || !ATTACH[m.a] || !Array.isArray(m.b)) return null;
-  const b = m.b.slice(0, MAX_PIECES).filter((p) => p && SHAPES[p.s]).map((p) => {
+  const kit = m.a === "kit";
+  const b = m.b.slice(0, kit ? MAX_KIT_PIECES : MAX_PIECES).filter((p) => p && SHAPES[p.s]).map((p) => {
     const v = (arr, i, lo, hi, d, step) => r2(num(Array.isArray(arr) ? arr[i] : d, lo, hi, d, step));
     const out = { s: p.s, c: /^#[0-9a-fA-F]{6}$/.test(p.c || "") ? p.c.toLowerCase() : "#ffc531",
       p: [0, 1, 2].map((i) => v(p.p, i, -MAX_POS, MAX_POS, 0, 0.01)), k: [0, 1, 2].map((i) => v(p.k, i, 0.05, MAX_SIZE, 0.4, 0.01)), r: [0, 1, 2].map((i) => v(p.r, i, -180, 180, 0, 1)) };
     if (p.g) out.g = 1;
     if (p.m) out.m = 1;
+    if (kit) out.t = KIT_PARTS[p.t] ? p.t : "body";
     return out;
   });
   if (!b.length) return null;
-  return { i: /^[a-z0-9]{1,10}$/.test(m.i || "") ? m.i : "x", a: m.a, b };
+  const out = { i: /^[a-z0-9]{1,10}$/.test(m.i || "") ? m.i : "x", a: m.a, b };
+  if (kit && m.h) out.h = 1;
+  return out;
 }
 const okArt = (s) => typeof s === "string" && s.length === ART * ART && /^[0-9a-f]+$/.test(s) && /[1-9a-f]/.test(s);
 
@@ -207,11 +215,12 @@ export function buildAvatar(cfg) {
   buildEyes(head, a.eyes, glow);
   buildBack(body, a.back, acc, M);
   buildHand(armR, a.hand, M, glow);
-  const at = { head, body: new THREE.Group(), hand: new THREE.Group(), handL: new THREE.Group() };
+  const at = { head, body: new THREE.Group(), hand: new THREE.Group(), handL: new THREE.Group(), armL, armR, legL, legR };
   at.body.position.set(0, 1.78, 0); body.add(at.body);
   at.hand.position.set(0, -1.05, -0.15); armR.add(at.hand);
   at.handL.position.set(0, -1.05, -0.15); armL.add(at.handL);
-  for (const m of a.made || []) at[m.a].add(buildMade(m));
+  for (const m of a.made || []) placeMade(m, at);
+  if ((a.made || []).some((m) => m.h)) hideBase(body); // (a whole skin that covers you: only the skin shows)
   const k ={ normal: [1, 1, 1], small: [0.85, 0.82, 0.85], tall: [0.95, 1.15, 0.95], wide: [1.18, 1.02, 1.12] }[a.build];
   body.scale.set(k[0] * wd, k[1], k[2] * (1 + (wd - 1) * 0.5));
   if (wd !== 1) head.scale.set(1 / (1 + (wd - 1) * 0.8), 1, 1 / (1 + (wd - 1) * 0.4)); // (the head stays about the same size)
@@ -384,15 +393,30 @@ function geoOf(s) {
   return g;
 }
 const D2R = Math.PI / 180;
-export function buildMade(m) {
-  const root = new THREE.Group(); root.userData.madeI = m.i; // (the Build tab finds the one you're making)
-  for (const p of m.b) {
+// Put one built cosmetic on the avatar. at = the attach points (head, body, hand, handL, armL, armR, legL, legR).
+// "Both arms" / "Both legs": the pieces are made for the right side, and a mirrored copy goes on the left.
+export function placeMade(m, at) {
+  const all = m.b.map((p, n) => [p, n]);
+  if (m.a === "kit") { for (const k of Object.keys(KIT_PARTS)) { const mine = all.filter(([p]) => p.t === k); if (mine.length) at[k].add(buildMade(m.i, mine)); } return; }
+  if (m.a === "arms" || m.a === "legs") { const R = m.a === "arms" ? "armR" : "legR", L = m.a === "arms" ? "armL" : "legL"; at[R].add(buildMade(m.i, all)); at[L].add(buildMade(m.i, all, true)); return; }
+  if (at[m.a]) at[m.a].add(buildMade(m.i, all));
+}
+// pieces = [[piece, its number in the cosmetic]]; mirror = the left-side copy (the Build tab doesn't pick those)
+export function buildMade(id, pieces, mirror) {
+  const root = new THREE.Group(); root.userData.madeI = id; // (the Build tab finds the one you're making)
+  if (mirror) root.userData.mirror = true;
+  for (const [p, n] of pieces) {
     const mat = M(p.c, { ...(p.m ? { metalness: 0.75, roughness: 0.25 } : {}), ...(p.g ? { emissive: new THREE.Color(p.c), emissiveIntensity: 0.8 } : {}), side: THREE.DoubleSide });
-    const mesh = part(root, geoOf(p.s), mat, p.p[0], p.p[1], p.p[2]); mesh.userData.piece = root.children.length - 1;
+    const mesh = part(root, geoOf(p.s), mat, mirror ? -p.p[0] : p.p[0], p.p[1], p.p[2]); mesh.userData.piece = n;
     mesh.scale.set(p.k[0], p.k[1], p.k[2]);
-    mesh.rotation.set(p.r[0] * D2R, p.r[1] * D2R, p.r[2] * D2R);
+    mesh.rotation.set(p.r[0] * D2R, (mirror ? -1 : 1) * p.r[1] * D2R, (mirror ? -1 : 1) * p.r[2] * D2R);
   }
   return root;
+}
+function hideBase(body) {
+  const keep = new Set();
+  body.traverse((o) => { if (o.userData.madeI != null) o.traverse((c) => keep.add(c)); });
+  body.traverse((o) => { if (o.isMesh && !keep.has(o)) o.visible = false; });
 }
 
 export function animateAvatar(g, dt, grounded, speed) {

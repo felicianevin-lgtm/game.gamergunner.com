@@ -1,13 +1,14 @@
 // The AVATAR page on the GunnerVerse home page (#/avatar in site/hub.js loads this file when it's needed): a 3D preview
 // you can spin, and tabs of cosmetics (body, face, hair, hats, shirts, pants, face stuff, back, hand) with colors.
-// 🎨 Draw: paint your own shirt or pants, pixel by pixel. 🛠️ Build: make your own hats and gear out of shapes
+// 🎨 Draw: paint your own shirt or pants, pixel by pixel. 🛠️ Build: make your own hats and gear out of shapes, or a whole
+// skin (head, body, arms and legs in one cosmetic), in a full-screen Cosmetic Studio
 // (your creations wait in this browser, "gv_made"; up to MAX_WORN are worn and go with your avatar).
 // Every change saves right away (avatar.js saveAvatar); hub.js also sends it to your account.
 import * as THREE from "../vendor/three.module.js";
 import { OrbitControls } from "../vendor/OrbitControls.js";
 import { TransformControls } from "../vendor/TransformControls.js";
 import { buildAvatar, animateAvatar, loadAvatar, saveAvatar, sanitizeAvatar, sanitizeMade, randomAvatar, avatarPicture, DEFAULT_AVATAR, PALETTE,
-  TOPS, FACES, HAIR, HATS, EYES, BACK, HAND, BUILDS, SUITS, SUIT_FROM, suitsUnlocked, ART, DRAW_COLORS, SHAPES, ATTACH, MAX_WORN, MAX_PIECES, MAX_POS, MAX_SIZE } from "./avatar.js";
+  TOPS, FACES, HAIR, HATS, EYES, BACK, HAND, BUILDS, SUITS, SUIT_FROM, suitsUnlocked, ART, DRAW_COLORS, SHAPES, ATTACH, KIT_PARTS, MAX_WORN, MAX_PIECES, MAX_KIT_PIECES, MAX_POS, MAX_SIZE } from "./avatar.js";
 
 export { avatarPicture, loadAvatar, sanitizeAvatar };
 
@@ -35,7 +36,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 // opts = {onChange(avatar)}
 export function mountAvatarEditor(box, opts) {
   let av = loadAvatar(), tab = "body";
-  box.innerHTML = '<div class="av-wrap"><div class="av-stage"><canvas id="avCanvas" aria-label="Your avatar (drag to spin)"></canvas>' +
+  box.innerHTML = '<div class="av-wrap"><div class="av-stage"><canvas id="avCanvas" aria-label="Your avatar (drag to spin)"></canvas><div class="mk-bar" id="mkBar"></div>' +
     '<div class="av-btns"><button class="btn" type="button" id="avRand">🎲 Random</button><button class="btn ghost" type="button" id="avReset">↺ Start over</button></div>' +
     '<p class="av-note">Drag to spin. Your avatar is you in every game made in GunnerVerse Studio. It saves by itself!</p></div>' +
     '<div class="av-pick"><div class="av-tabs" id="avTabs"></div><div class="av-items" id="avItems"></div></div></div>';
@@ -71,22 +72,26 @@ export function mountAvatarEditor(box, opts) {
     P.r = ["x", "y", "z"].map((a) => Math.round(m.rotation[a] * 180 / Math.PI));
     syncSliders();
   });
-  gizmo.addEventListener("mouseUp", () => { rebuild(); });
+  gizmo.addEventListener("mouseDown", () => { snap(); });
+  gizmo.addEventListener("mouseUp", () => { rebuild(); drawBar(); });
   function attachPiece() {
     gizmo.detach(); gizmoMesh = null;
     if (!draft || !model) return;
-    let root = null; model.traverse((o) => { if (o.userData.madeI === draft.i) root = o; });
-    const m = root && root.children.find((c) => c.userData.piece === sel);
+    let m = null;
+    model.traverse((o) => { if (!m && o.userData.madeI === draft.i && !o.userData.mirror) m = o.children.find((c) => c.userData.piece === sel) || null; });
     if (m) { gizmoMesh = m; gizmo.setMode(gizmoMode); gizmo.attach(m); }
   }
-  function startStudio() {
-    const at = { head: [0, 2.9], body: [0, 1.8], hand: [0.95, 1.2], handL: [-0.95, 1.2] }[draft.a] || [0, 2];
+  // where the camera looks for each body part (the avatar faces -z, so the camera sits on the -z side)
+  const LOOK = { head: [0, 2.8, 3.6], body: [0, 1.8, 5], hand: [0.95, 1.2, 4], handL: [-0.95, 1.2, 4], armR: [0.95, 1.7, 4], armL: [-0.95, 1.7, 4],
+    legR: [0.32, 0.6, 4], legL: [-0.32, 0.6, 4], arms: [0, 1.7, 5], legs: [0, 0.6, 4.6], kit: [0, 1.5, 9] };
+  function startStudio(whole) {
+    const at = LOOK[whole ? "kit" : curPart()] || [0, 2, 5];
     yaw = 0; holder.rotation.y = 0;
     orbit.target.set(at[0], at[1], 0);
-    camera.position.set(at[0] + 2.2, at[1] + 1.1, draft.a === "head" ? -4.2 : -5.5);
+    camera.position.set(at[0] + at[2] * 0.4, at[1] + at[2] * 0.2, -at[2]);
     orbit.enabled = true; orbit.update();
   }
-  function stopStudio() { gizmo.detach(); gizmoMesh = null; orbit.enabled = false; camera.userData.look = null; }
+  function stopStudio() { gizmo.detach(); gizmoMesh = null; orbit.enabled = false; camera.userData.look = null; drawBar(); }
   let downAt = null; // (a click, not a drag, picks a piece)
   canvas.addEventListener("pointerdown", (e) => { downAt = draft && !gizmo.axis ? { x: e.clientX, y: e.clientY } : null; });
   canvas.addEventListener("pointerup", (e) => {
@@ -97,7 +102,10 @@ export function mountAvatarEditor(box, opts) {
     for (const h of ray.intersectObject(model, true)) {
       let o = h.object, piece = o.userData.piece;
       while (o && o.userData.madeI == null) o = o.parent;
-      if (o && o.userData.madeI === draft.i && piece != null) { sel = piece; attachPiece(); drawItems(); return; }
+      if (o && o.userData.madeI === draft.i && piece != null) {
+        sel = piece; const t = draft.b[sel] && draft.b[sel].t; if (draft.a === "kit" && t && t !== kitPart) kitPart = t;
+        attachPiece(); drawItems(); return;
+      }
     }
   });
   function rebuild() {
@@ -106,7 +114,8 @@ export function mountAvatarEditor(box, opts) {
     if (draft) show = sanitizeAvatar({ ...av, made: [draft].concat((av.made || []).filter((m) => m.i !== draft.i)).slice(0, MAX_WORN) });
     model = buildAvatar(show); holder.add(model);
     if (draft) attachPiece();
-    box.querySelector(".av-wrap").classList.toggle("building", !!draft); // (phones: the preview stays on screen while you build)
+    box.querySelector(".av-wrap").classList.toggle("building", !!draft); // (🛠️ Build fills the whole screen, like the Studio)
+    document.body.classList.toggle("av-building", !!draft);
   }
   function changed() { saveAvatar(av); av = loadAvatar(); rebuild(); if (opts && opts.onChange) opts.onChange(av); }
   canvas.addEventListener("pointerdown", (e) => { if (draft) return; drag = e.clientX; spin = 0; canvas.setPointerCapture(e.pointerId); });
@@ -114,7 +123,7 @@ export function mountAvatarEditor(box, opts) {
   canvas.addEventListener("pointerup", () => { drag = null; setTimeout(() => { if (drag == null && !draft) spin = 0.5; }, 1500); });
   const camAt = new THREE.Vector3(), lookAt = new THREE.Vector3();
   function frame(now) {
-    if (!alive || !canvas.isConnected) { alive = false; renderer.dispose(); return; }
+    if (!alive || !canvas.isConnected) { alive = false; renderer.dispose(); window.removeEventListener("keydown", onKey); document.body.classList.remove("av-building"); return; }
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -273,21 +282,27 @@ export function mountAvatarEditor(box, opts) {
     const locker = loadLocker(), worn = new Set((av.made || []).map((m) => m.i));
     items().innerHTML = tabs + '<p class="av-hint">Make your own hats, horns, wings, swords, anything! Stack shapes, drag them into place, and wear up to ' + MAX_WORN + " at once. 🌍 Publish one so everyone can wear it.</p>" +
       '<div class="av-grid mk-grid"><button type="button" id="mkNew" class="mk-new"><span class="mk-plus">＋</span><span>New cosmetic</span></button>' +
+      '<button type="button" id="mkNewSkin" class="mk-new"><span class="mk-plus">🧍</span><span>New whole skin</span><small class="mk-by">head, body, arms and legs in one</small></button>' +
       locker.map((m) => '<div class="mk-item' + (worn.has(m.i) ? " on" : "") + '"><img alt="" src="' + avatarPicture({ ...av, made: [m] }, 96, m.a !== "head") + '"><span>' + esc(m.n) + "</span>" +
         '<div class="mk-acts"><button type="button" class="chip' + (worn.has(m.i) ? " on" : "") + '" data-wear="' + m.i + '">' + (worn.has(m.i) ? "✓ Wearing" : "Wear") + '</button><button type="button" class="chip" data-edit="' + m.i + '" title="Change it">✏️</button><button type="button" class="chip" data-pub="' + m.i + '" title="Publish it for everyone">🌍</button><button type="button" class="chip" data-del="' + m.i + '" title="Delete it">🗑️</button></div></div>').join("") + "</div>";
     const el = items();
     wireShelf(el);
     el.querySelector("#mkNew").onclick = () => {
       if (locker.length >= MAX_LOCKER) { alert("You have " + MAX_LOCKER + " cosmetics. Delete one to make a new one."); return; }
-      draft = { i: newId(), n: "My cosmetic", a: "head", b: [{ s: "box", c: "#ffc531", p: [0, 0.6, 0], k: [0.8, 0.3, 0.8], r: [0, 0, 0] }] }; sel = 0; startEdit();
+      draft = { i: newId(), n: "My cosmetic", a: "head", b: [{ s: "box", c: "#ffc531", p: [0, 0.6, 0], k: [0.8, 0.3, 0.8], r: [0, 0, 0] }] }; sel = 0; kitPart = "body"; startEdit();
+    };
+    el.querySelector("#mkNewSkin").onclick = () => {
+      if (locker.length >= MAX_LOCKER) { alert("You have " + MAX_LOCKER + " cosmetics. Delete one to make a new one."); return; }
+      draft = { i: newId(), n: "My skin", a: "kit", h: 1, b: Object.keys(KIT_PARTS).map((t) => ({ ...cover(t, t === "head" ? av.skin : t.startsWith("leg") ? av.pants : av.shirt), t })) };
+      kitPart = "body"; sel = draft.b.findIndex((p) => p.t === "body"); startEdit(true);
     };
     el.querySelectorAll("[data-wear]").forEach((b) => (b.onclick = () => {
       const m = locker.find((x) => x.i === b.dataset.wear); if (!m) return;
       let made = (av.made || []).filter((x) => x.i !== m.i);
-      if (!worn.has(m.i)) { if (made.length >= MAX_WORN) { alert("You can wear " + MAX_WORN + " at once. Take one off first."); return; } made.push({ i: m.i, a: m.a, b: m.b }); }
+      if (!worn.has(m.i)) { if (made.length >= MAX_WORN) { alert("You can wear " + MAX_WORN + " at once. Take one off first."); return; } if (m.h) made = made.filter((x) => !x.h); made.push(worn1(m)); }
       av.made = made; changed(); drawItems();
     }));
-    el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => { const m = locker.find((x) => x.i === b.dataset.edit); if (!m) return; draft = JSON.parse(JSON.stringify(m)); sel = 0; startEdit(); }));
+    el.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => { const m = locker.find((x) => x.i === b.dataset.edit); if (!m) return; draft = JSON.parse(JSON.stringify(m)); sel = 0; kitPart = (m.b[0] && m.b[0].t) || "body"; startEdit(m.a === "kit"); }));
     el.querySelectorAll("[data-del]").forEach((b) => (b.onclick = () => {
       const m = locker.find((x) => x.i === b.dataset.del); if (!m || !confirm('Delete "' + m.n + '"?')) return;
       saveLocker(locker.filter((x) => x.i !== m.i)); av.made = (av.made || []).filter((x) => x.i !== m.i); changed(); drawItems();
@@ -299,7 +314,7 @@ export function mountAvatarEditor(box, opts) {
       if (name == null) return;
       b.disabled = true; b.textContent = "…";
       try {
-        const r = await opts.api("/hub/share", { t: opts.me().t, kind: "cos", name: name.trim().slice(0, 30), thing: { made: { i: m.i, a: m.a, b: m.b } }, thumb: await smallPic(m) });
+        const r = await opts.api("/hub/share", { t: opts.me().t, kind: "cos", name: name.trim().slice(0, 30), thing: { made: worn1(m) }, thumb: await smallPic(m) });
         if (r && r.ok) { pub = null; alert(r.pending ? "📨 Sent in! The GunnerVerse dev will check it. Once it's approved, everyone can find it in 🌍 Everyone's." : "🌍 Published! Everyone can wear it now. (It's in 🌍 Everyone's.)"); }
         else alert(API_ERR[r && r.e] || "That didn't work. Try again in a bit.");
       } catch { alert("Couldn't reach the server. Try again in a bit."); }
@@ -343,7 +358,36 @@ export function mountAvatarEditor(box, opts) {
       try { await opts.api("/hub/unshare", { t: opts.me().t, id: b.dataset.unpub }); pub = null; drawItems(); } catch {}
     }));
   }
-  function startEdit() { spin = 0; zoom = draft.a === "head" ? 1 : 0; rebuild(); startStudio(); attachPiece(); drawItems(); }
+  // ---- the Cosmetic Studio (full screen while you build): pick a body part on the right, add shapes, drag them into place
+  let kitPart = "body", hist = [];
+  const worn1 = (m) => (m.h ? { i: m.i, a: m.a, b: m.b, h: 1 } : { i: m.i, a: m.a, b: m.b });
+  // the body part you're working on: in a whole skin it's the one picked on the right; "Both arms / legs" are shown on the right side
+  function curPart() { return draft.a === "kit" ? kitPart : draft.a; }
+  const limbOf = (k) => (k === "arms" ? "armR" : k === "legs" ? "legR" : k);
+  const OTHER = { armL: "armR", armR: "armL", legL: "legR", legR: "legL" };
+  const PART_ICON = { head: "🙂", body: "👕", armL: "💪", armR: "💪", legL: "🦵", legR: "🦵" };
+  // a block the size of that body part (a little bigger), so one click covers it
+  function cover(k, c) {
+    const C = { head: [[0, 0, 0], [0.98, 0.94, 0.94]], body: [[0, 0, 0], [1.5, 1.24, 0.84]], armL: [[0, -0.55, 0], [0.54, 1.18, 0.58]], armR: [[0, -0.55, 0], [0.54, 1.18, 0.58]],
+      legL: [[0, -0.6, -0.02], [0.64, 1.24, 0.76]], legR: [[0, -0.6, -0.02], [0.64, 1.24, 0.76]] }[limbOf(k)];
+    return C && { s: "box", c: c || "#ffc531", p: C[0].slice(), k: C[1].slice(), r: [0, 0, 0] };
+  }
+  const maxPieces = () => (draft.a === "kit" ? MAX_KIT_PIECES : MAX_PIECES);
+  const inPart = (p) => draft.a !== "kit" || p.t === kitPart;
+  function snap() { hist.push(JSON.stringify({ draft, sel, kitPart })); if (hist.length > 60) hist.shift(); }
+  function undoIt() { const h = hist.pop(); if (!h) return; const o = JSON.parse(h); draft = o.draft; sel = o.sel; kitPart = o.kitPart; rebuild(); drawItems(); }
+  function onKey(e) {
+    if (!draft || tab !== "make" || /^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || "")) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); undoIt(); return; }
+    if ((e.ctrlKey || e.metaKey) && k === "d") { e.preventDefault(); const c = items().querySelector("#mkCopy"); if (c) c.click(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const mode = { w: "translate", e: "rotate", r: "scale" }[k];
+    if (mode) { gizmoMode = mode; gizmo.setMode(mode); drawBar(); return; }
+    if (k === "delete" || k === "backspace") { const d = items().querySelector("#mkDel"); if (d) { e.preventDefault(); d.click(); } }
+  }
+  window.addEventListener("keydown", onKey);
+  function startEdit(whole) { spin = 0; hist = []; zoom = draft.a === "head" ? 1 : 0; rebuild(); startStudio(whole); attachPiece(); drawItems(); }
   function syncSliders() {
     const P = draft && draft.b[sel]; if (!P) return;
     items().querySelectorAll("[data-sl]").forEach((inp) => { const [, w, i, , , , flip] = SL[Number(inp.dataset.sl)]; inp.value = (flip ? -1 : 1) * P[w][i]; });
@@ -353,54 +397,105 @@ export function mountAvatarEditor(box, opts) {
     ["Width", "k", 0, 0.05, MAX_SIZE, 0.01], ["Height", "k", 1, 0.05, MAX_SIZE, 0.01], ["Depth", "k", 2, 0.05, MAX_SIZE, 0.01],
     ["Tip forward", "r", 0, -180, 180, 1, true], ["Turn", "r", 1, -180, 180, 1], ["Lean sideways", "r", 2, -180, 180, 1],
   ];
+  // the bar over the 3D view: move / turn / size, undo, and how many pieces
+  function drawBar() {
+    const bar = box.querySelector("#mkBar"); if (!bar) return;
+    if (!draft) { bar.innerHTML = ""; return; }
+    bar.innerHTML = '<b class="mk-title">🛠️ Cosmetic Studio</b>' +
+      [["translate", "✥ Move", "W"], ["rotate", "⟳ Turn", "E"], ["scale", "⤢ Size", "R"]].map(([k, v, key]) => '<button type="button" class="chip' + (gizmoMode === k ? " on" : "") + '" data-gm="' + k + '" title="' + v.slice(2) + " (" + key + ')">' + v + "</button>").join("") +
+      '<button type="button" class="chip" id="mkUndo" title="Undo (Ctrl+Z)"' + (hist.length ? "" : " disabled") + ">↶ Undo</button>" +
+      '<button type="button" class="chip" id="mkWhole" title="See the whole avatar">🧍 Whole view</button>' +
+      '<span class="mk-count">' + draft.b.length + " / " + maxPieces() + " pieces</span>" +
+      '<span class="mk-tip">Click a piece to pick it · drag empty space to look around · right-drag to slide · scroll to zoom</span>';
+    bar.querySelectorAll("[data-gm]").forEach((b) => (b.onclick = () => { gizmoMode = b.dataset.gm; gizmo.setMode(gizmoMode); drawBar(); }));
+    bar.querySelector("#mkUndo").onclick = undoIt;
+    bar.querySelector("#mkWhole").onclick = () => startStudio(true);
+  }
   function drawEditor() {
+    const kit = draft.a === "kit";
+    if (draft.b[sel] && !inPart(draft.b[sel])) sel = draft.b.findIndex(inPart);
     const P = draft.b[sel];
+    const part = curPart(), canCover = !!cover(part), side = OTHER[part];
+    drawBar();
     items().innerHTML =
       '<div class="mk-head"><input id="mkName" maxlength="24" value="' + esc(draft.n) + '" aria-label="Name"><button type="button" class="btn" id="mkSave">✓ Save &amp; wear</button><button type="button" class="btn ghost" id="mkCancel">Cancel</button></div>' +
-      '<div class="mk-row mk-modes"><b>Drag on the avatar</b>' + [["translate", "✥ Move"], ["rotate", "⟳ Turn"], ["scale", "⤢ Size"]].map(([k, v]) => '<button type="button" class="chip' + (gizmoMode === k ? " on" : "") + '" data-gm="' + k + '">' + v + "</button>").join("") +
-      '<span class="mk-tip">Click a piece to pick it · drag empty space to look around · scroll to zoom</span></div>' +
-      '<div class="mk-row"><b>Goes on</b>' + Object.entries(ATTACH).map(([k, v]) => '<button type="button" class="chip' + (draft.a === k ? " on" : "") + '" data-at="' + k + '">' + v + "</button>").join("") + "</div>" +
-      '<div class="mk-row"><b>Add a shape</b>' + Object.entries(SHAPES).map(([k, v]) => '<button type="button" class="chip" data-add="' + k + '" title="' + v + '">' + SHAPE_ICON[k] + " " + v + "</button>").join("") + "</div>" +
-      '<div class="mk-row"><b>Pieces</b>' + draft.b.map((p, i) => '<button type="button" class="chip piece' + (i === sel ? " on" : "") + '" data-sel="' + i + '"><i style="background:' + p.c + '"></i>' + SHAPE_ICON[p.s] + " " + (i + 1) + "</button>").join("") + "</div>" +
+      '<div class="mk-row"><b>What are you making?</b>' + Object.entries(ATTACH).map(([k, v]) => '<button type="button" class="chip' + (draft.a === k ? " on" : "") + '" data-at="' + k + '">' + v + "</button>").join("") + "</div>" +
+      (kit ? '<div class="mk-parts"><b>Body part</b><p class="mk-sub">Pick a part, then add shapes to it. Do them one by one. It all saves as one skin.</p><div class="mk-partgrid">' +
+          Object.entries(KIT_PARTS).map(([k, v]) => { const n = draft.b.filter((p) => p.t === k).length; return '<button type="button" class="mk-part' + (kitPart === k ? " on" : "") + '" data-part="' + k + '"><span>' + PART_ICON[k] + "</span>" + v + "<small>" + (n ? n + " piece" + (n > 1 ? "s" : "") : "empty") + "</small></button>"; }).join("") +
+          '</div><label class="tick"><input type="checkbox" id="mkHide"' + (draft.h ? " checked" : "") + "> Hide my normal avatar under it (the skin is all you see)</label></div>" : "") +
+      '<div class="mk-row"><b>' + (kit ? "Add to the " + esc(KIT_PARTS[kitPart].toLowerCase()) : "Add a shape") + "</b>" +
+        (canCover ? '<button type="button" class="chip go" id="mkCover" title="A block that covers the whole ' + esc((KIT_PARTS[limbOf(part)] || part).toLowerCase()) + '">🧱 Cover it</button>' : "") +
+        Object.entries(SHAPES).map(([k, v]) => '<button type="button" class="chip" data-add="' + k + '" title="' + v + '">' + SHAPE_ICON[k] + " " + v + "</button>").join("") + "</div>" +
+      (kit && side ? '<div class="mk-row"><button type="button" class="chip" id="mkSide">🪞 Copy this ' + (part.startsWith("arm") ? "arm" : "leg") + " to the " + KIT_PARTS[side].toLowerCase() + "</button></div>" : "") +
+      (draft.a === "arms" || draft.a === "legs" ? '<p class="av-hint">You\'re building the right ' + (draft.a === "arms" ? "arm" : "leg") + ". The left one gets a mirror copy by itself.</p>" : "") +
+      '<div class="mk-row"><b>Pieces' + (kit ? " on the " + esc(KIT_PARTS[kitPart].toLowerCase()) : "") + "</b>" + (draft.b.some(inPart) ? (() => { let n = 0; return draft.b.map((p, i) => (inPart(p) ? '<button type="button" class="chip piece' + (i === sel ? " on" : "") + '" data-sel="' + i + '"><i style="background:' + p.c + '"></i>' + SHAPE_ICON[p.s] + " " + ++n + "</button>" : "")).join(""); })() : '<span class="mk-sub">None yet</span>') + "</div>" +
       (P ? '<div class="mk-piece"><div class="av-colors"><b>Color</b><div>' + PALETTE.map((c) => '<button type="button" data-pc="' + c + '" class="' + (P.c === c ? "on" : "") + '" style="background:' + c + '" aria-label="' + c + '"></button>').join("") +
         '<label class="av-more" title="Any color"><input type="color" id="mkPick" value="' + P.c + '">🎨</label></div></div>' +
         '<div class="mk-sliders">' + SL.map(([label, w, i, lo, hi, st, flip], n) => '<label><span>' + label + '</span><input type="range" data-sl="' + n + '" min="' + lo + '" max="' + hi + '" step="' + st + '" value="' + (flip ? -P[w][i] : P[w][i]) + '"></label>').join("") + "</div>" +
         '<div class="mk-row"><label class="tick"><input type="checkbox" id="mkGlow"' + (P.g ? " checked" : "") + '> ✨ Glows</label><label class="tick"><input type="checkbox" id="mkShiny"' + (P.m ? " checked" : "") + "> 🪙 Shiny metal</label></div>" +
-        '<div class="mk-row"><button type="button" class="chip" id="mkCopy">⧉ Copy piece</button><button type="button" class="chip" id="mkMirror" title="A copy on the other side (for horns, ears, wings…)">🪞 Mirror copy</button><button type="button" class="chip" id="mkDel">🗑️ Delete piece</button></div></div>'
-        : '<p class="av-hint">Add a shape to start.</p>') +
-      '<p class="av-hint">Tip: pick "Goes on", then add shapes and slide them into place. Drag the avatar to see every side.</p>';
+        '<div class="mk-row"><button type="button" class="chip" id="mkCopy" title="Ctrl+D">⧉ Copy piece</button><button type="button" class="chip" id="mkMirror" title="A copy on the other side (for horns, ears, wings…)">🪞 Mirror copy</button><button type="button" class="chip" id="mkDel" title="Delete key">🗑️ Delete piece</button></div></div>'
+        : '<p class="av-hint">' + (canCover ? "Press 🧱 Cover it for a quick start, or add" : "Add") + " a shape.</p>") +
+      '<p class="av-hint">Tip: drag the arrows on a piece to move it. Keys: W move, E turn, R size, Ctrl+Z undo, Delete removes a piece.</p>';
     const el = items(), redraw = () => { rebuild(); drawItems(); };
+    const add = (p) => { if (draft.b.length >= maxPieces()) { alert("A " + (kit ? "skin" : "cosmetic") + " can have " + maxPieces() + " pieces."); return false; } if (kit) p.t = kitPart; draft.b.push(p); sel = draft.b.length - 1; return true; };
     el.querySelector("#mkName").oninput = (e) => { draft.n = e.target.value; };
-    el.querySelectorAll("[data-at]").forEach((b) => (b.onclick = () => { draft.a = b.dataset.at; zoom = draft.a === "head" ? 1 : 0; redraw(); startStudio(); }));
-    el.querySelectorAll("[data-gm]").forEach((b) => (b.onclick = () => { gizmoMode = b.dataset.gm; gizmo.setMode(gizmoMode); el.querySelectorAll("[data-gm]").forEach((x) => x.classList.toggle("on", x === b)); }));
-    el.querySelectorAll("[data-sel]").forEach((b) => (b.ondblclick = () => { sel = Number(b.dataset.sel); attachPiece(); }));
+    el.querySelectorAll("[data-at]").forEach((b) => (b.onclick = () => {
+      const to = b.dataset.at; if (to === draft.a) return;
+      if (to === "kit") { // everything you made so far goes on that body part, and "Both" ones go on each side
+        snap();
+        const t = { head: "head", body: "body", hand: "armR", handL: "armL", arms: "armR", legs: "legR" }[draft.a];
+        const both = draft.a === "arms" || draft.a === "legs", hand = draft.a === "hand" || draft.a === "handL";
+        const mine = draft.b.map((p) => ({ ...p, t, p: hand ? [p.p[0], p.p[1] - 1.05, p.p[2] - 0.15] : p.p }));
+        const left = both ? mine.map((p) => ({ ...p, t: OTHER[t], p: [-p.p[0], p.p[1], p.p[2]], r: [p.r[0], -p.r[1], -p.r[2]] })) : [];
+        draft.b = mine.concat(left).slice(0, MAX_KIT_PIECES); draft.a = "kit"; kitPart = t; sel = 0;
+        if (draft.h == null) draft.h = 1;
+      } else {
+        if (kit && draft.b.some((p) => p.t !== kitPart) && !confirm("Make it just one part? Only the " + KIT_PARTS[kitPart].toLowerCase() + " pieces stay.")) return;
+        snap();
+        if (kit) { draft.b = draft.b.filter((p) => p.t === kitPart).map(({ t, ...p }) => p); delete draft.h; }
+        draft.a = to; draft.b = draft.b.slice(0, MAX_PIECES); sel = 0;
+      }
+      zoom = draft.a === "head" ? 1 : 0; redraw(); startStudio(draft.a === "kit");
+    }));
+    el.querySelectorAll("[data-part]").forEach((b) => (b.onclick = () => { kitPart = b.dataset.part; sel = draft.b.findIndex(inPart); redraw(); startStudio(); }));
+    if (el.querySelector("#mkHide")) el.querySelector("#mkHide").onchange = (e) => { snap(); if (e.target.checked) draft.h = 1; else draft.h = 0; rebuild(); };
+    if (el.querySelector("#mkCover")) el.querySelector("#mkCover").onclick = () => { snap(); if (add(cover(part, P ? P.c : av.shirt))) redraw(); };
+    if (el.querySelector("#mkSide")) el.querySelector("#mkSide").onclick = () => {
+      const there = draft.b.filter((p) => p.t === side).length;
+      if (there && !confirm("The " + KIT_PARTS[side].toLowerCase() + " already has pieces. Replace them with a copy of this one?")) return;
+      snap();
+      const copy = draft.b.filter((p) => p.t === kitPart).map((p) => ({ ...JSON.parse(JSON.stringify(p)), t: side, p: [-p.p[0], p.p[1], p.p[2]], r: [p.r[0], -p.r[1], -p.r[2]] }));
+      draft.b = draft.b.filter((p) => p.t !== side).concat(copy).slice(0, MAX_KIT_PIECES);
+      kitPart = side; sel = draft.b.findIndex(inPart); redraw(); startStudio();
+    };
     el.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => {
-      if (draft.b.length >= MAX_PIECES) { alert("A cosmetic can have " + MAX_PIECES + " pieces."); return; }
-      const y = draft.a === "head" ? 0.7 : 0, last = draft.b[sel];
-      draft.b.push({ s: b.dataset.add, c: last ? last.c : "#ffc531", p: [0, y, draft.a === "body" ? 0.5 : 0], k: [0.4, 0.4, 0.4], r: [0, 0, 0] }); sel = draft.b.length - 1; redraw();
+      const lp = limbOf(part), y = lp === "head" ? 0.7 : lp.startsWith("arm") ? -0.55 : lp.startsWith("leg") ? -0.6 : 0, z = lp === "body" ? -0.5 : 0;
+      snap();
+      if (add({ s: b.dataset.add, c: P ? P.c : "#ffc531", p: [0, y, z], k: [0.4, 0.4, 0.4], r: [0, 0, 0] })) redraw();
     }));
     el.querySelectorAll("[data-sel]").forEach((b) => (b.onclick = () => { sel = Number(b.dataset.sel); attachPiece(); drawItems(); }));
     el.querySelector("#mkCancel").onclick = () => { draft = null; zoom = 0; spin = 0.5; stopStudio(); rebuild(); drawItems(); };
     el.querySelector("#mkSave").onclick = () => {
       const clean = sanitizeMade(draft);
       if (!clean) { alert("Add at least one shape first."); return; }
-      const item = { ...clean, i: draft.i, n: (draft.n || "").trim().slice(0, 24) || "My cosmetic" };
+      const item = { ...clean, i: draft.i, n: (draft.n || "").trim().slice(0, 24) || (kit ? "My skin" : "My cosmetic") };
       const locker = loadLocker(), at = locker.findIndex((x) => x.i === item.i);
       if (at >= 0) locker[at] = item; else locker.unshift(item);
       saveLocker(locker);
       let made = (av.made || []).filter((x) => x.i !== item.i);
-      made.unshift({ i: item.i, a: item.a, b: item.b }); av.made = made.slice(0, MAX_WORN);
+      if (item.h) made = made.filter((x) => !x.h); // (one whole skin at a time)
+      made.unshift(worn1(item)); av.made = made.slice(0, MAX_WORN);
       draft = null; zoom = 0; spin = 0.5; stopStudio(); changed(); drawItems();
     };
     if (!P) return;
-    el.querySelectorAll("[data-pc]").forEach((b) => (b.onclick = () => { P.c = b.dataset.pc; redraw(); }));
-    el.querySelector("#mkPick").onchange = (e) => { P.c = e.target.value; redraw(); };
-    el.querySelectorAll("[data-sl]").forEach((inp) => (inp.oninput = () => { const [, w, i, , , , flip] = SL[Number(inp.dataset.sl)]; P[w][i] = (flip ? -1 : 1) * Number(inp.value); rebuild(); }));
-    el.querySelector("#mkGlow").onchange = (e) => { if (e.target.checked) P.g = 1; else delete P.g; rebuild(); };
-    el.querySelector("#mkShiny").onchange = (e) => { if (e.target.checked) P.m = 1; else delete P.m; rebuild(); };
-    el.querySelector("#mkCopy").onclick = () => { if (draft.b.length >= MAX_PIECES) return; const c = JSON.parse(JSON.stringify(P)); c.p[0] = Math.min(MAX_POS, c.p[0] + 0.3); draft.b.push(c); sel = draft.b.length - 1; redraw(); };
-    el.querySelector("#mkMirror").onclick = () => { if (draft.b.length >= MAX_PIECES) return; const c = JSON.parse(JSON.stringify(P)); c.p[0] = -c.p[0]; c.r[1] = -c.r[1]; c.r[2] = -c.r[2]; draft.b.push(c); sel = draft.b.length - 1; redraw(); };
-    el.querySelector("#mkDel").onclick = () => { draft.b.splice(sel, 1); sel = Math.max(0, Math.min(sel, draft.b.length - 1)); redraw(); };
+    el.querySelectorAll("[data-pc]").forEach((b) => (b.onclick = () => { snap(); P.c = b.dataset.pc; redraw(); }));
+    el.querySelector("#mkPick").onchange = (e) => { snap(); P.c = e.target.value; redraw(); };
+    el.querySelectorAll("[data-sl]").forEach((inp) => { inp.onpointerdown = snap; inp.oninput = () => { const [, w, i, , , , flip] = SL[Number(inp.dataset.sl)]; P[w][i] = (flip ? -1 : 1) * Number(inp.value); rebuild(); }; });
+    el.querySelector("#mkGlow").onchange = (e) => { snap(); if (e.target.checked) P.g = 1; else delete P.g; rebuild(); };
+    el.querySelector("#mkShiny").onchange = (e) => { snap(); if (e.target.checked) P.m = 1; else delete P.m; rebuild(); };
+    el.querySelector("#mkCopy").onclick = () => { snap(); const c = JSON.parse(JSON.stringify(P)); c.p[0] = Math.min(MAX_POS, c.p[0] + 0.3); if (add(c)) redraw(); };
+    el.querySelector("#mkMirror").onclick = () => { snap(); const c = JSON.parse(JSON.stringify(P)); c.p[0] = -c.p[0]; c.r[1] = -c.r[1]; c.r[2] = -c.r[2]; if (add(c)) redraw(); };
+    el.querySelector("#mkDel").onclick = () => { snap(); draft.b.splice(sel, 1); sel = draft.b.findIndex(inPart); redraw(); };
   }
 
   // little pictures of each hat / hair / face / shirt: your avatar wearing it (made once, then remembered)
