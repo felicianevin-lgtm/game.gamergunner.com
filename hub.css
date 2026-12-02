@@ -292,6 +292,8 @@ body.av-building { overflow: hidden; }
 .mk-bar .chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--edge); background: rgba(14, 22, 19, .85); color: inherit; cursor: pointer; font-weight: 600; font-size: 13px; }
 .mk-bar .chip.on { border-color: var(--green-hi); background: rgba(31, 174, 69, .35); }
 .mk-bar .chip:disabled { opacity: .45; cursor: default; }
+.mk-bar .mk-cam { display: inline-flex; gap: 3px; }
+.mk-bar .mk-cam .chip { padding: 0 9px; min-width: 34px; justify-content: center; }
 .mk-bar .mk-count { font-size: 12px; color: var(--dim); background: rgba(0, 0, 0, .45); padding: 4px 8px; border-radius: 8px; }
 .mk-bar .mk-tip { width: 100%; font-size: 12px; color: var(--dim); text-shadow: 0 1px 3px #000; }
 .mk-parts { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--green-hi); background: rgba(31, 174, 69, .08); }

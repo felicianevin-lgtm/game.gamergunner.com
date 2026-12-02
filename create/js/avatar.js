@@ -419,6 +419,29 @@ function hideBase(body) {
   body.traverse((o) => { if (o.isMesh && !keep.has(o)) o.visible = false; });
 }
 
+// How big an avatar really is (built cosmetics and skins can be huge): {top, bottom, w (widest), mid (half way up)},
+// measured from its feet. Games use it so the camera backs up far enough to see all of you (cameraFit).
+export function avatarSize(g) {
+  const box = new THREE.Box3(), b = new THREE.Box3(), keep = [g.position.clone(), g.rotation.y];
+  g.position.set(0, 0, 0); g.rotation.y = 0; g.updateMatrixWorld(true);
+  g.traverse((o) => {
+    if (!o.isMesh || o.isSprite) return;
+    for (let p = o; p; p = p.parent) if (!p.visible) return;
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    box.union(b.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+  });
+  g.position.copy(keep[0]); g.rotation.y = keep[1]; g.updateMatrixWorld(true);
+  if (box.isEmpty()) return { top: 3.3, bottom: 0, w: 2, mid: 1.65 };
+  const w = Math.max(Math.abs(box.min.x), Math.abs(box.max.x), Math.abs(box.min.z), Math.abs(box.max.z)) * 2;
+  return { top: box.max.y, bottom: box.min.y, w, mid: (box.max.y + box.min.y) / 2 };
+}
+// Where a third-person camera should look (up from the feet) and how far back it should be to fit the whole avatar.
+export function cameraFit(size, fovDeg, base) {
+  const tall = size.top - Math.min(0, size.bottom), span = Math.max(tall, size.w * 0.9);
+  const dist = (span / 2) / Math.tan(((fovDeg || 60) * Math.PI) / 360) * 1.45 + size.w * 0.35;
+  return { up: Math.max(2.4, size.mid + tall * 0.12), dist: Math.max(base || 14, dist) };
+}
+
 export function animateAvatar(g, dt, grounded, speed) {
   const L = g.userData.limbs;
   g.userData.t += dt * Math.min(1, speed / 6) * 10;

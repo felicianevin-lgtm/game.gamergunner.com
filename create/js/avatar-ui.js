@@ -382,11 +382,24 @@ export function mountAvatarEditor(box, opts) {
     if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); undoIt(); return; }
     if ((e.ctrlKey || e.metaKey) && k === "d") { e.preventDefault(); const c = items().querySelector("#mkCopy"); if (c) c.click(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+    if (arrow) { e.preventDefault(); turnCam(arrow[0] * 0.12, arrow[1] * 0.1); return; }
+    if (k === "+" || k === "=" || k === "-" || k === "_") { zoomCam(k === "-" || k === "_" ? 1.15 : 1 / 1.15); return; }
     const mode = { w: "translate", e: "rotate", r: "scale" }[k];
     if (mode) { gizmoMode = mode; gizmo.setMode(mode); drawBar(); return; }
     if (k === "delete" || k === "backspace") { const d = items().querySelector("#mkDel"); if (d) { e.preventDefault(); d.click(); } }
   }
   window.addEventListener("keydown", onKey);
+  // turning / zooming the camera with the arrow keys or the bar's buttons (around what you're building)
+  function turnCam(dYaw, dPitch) {
+    const off = camera.position.clone().sub(orbit.target), sph = new THREE.Spherical().setFromVector3(off);
+    sph.theta -= dYaw; sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi + dPitch));
+    camera.position.copy(orbit.target).add(off.setFromSpherical(sph)); camera.lookAt(orbit.target); orbit.update();
+  }
+  function zoomCam(k) {
+    const off = camera.position.clone().sub(orbit.target), l = Math.min(orbit.maxDistance, Math.max(orbit.minDistance, off.length() * k));
+    camera.position.copy(orbit.target).add(off.setLength(l)); orbit.update();
+  }
   function startEdit(whole) { spin = 0; hist = []; zoom = draft.a === "head" ? 1 : 0; rebuild(); startStudio(whole); attachPiece(); drawItems(); }
   function syncSliders() {
     const P = draft && draft.b[sel]; if (!P) return;
@@ -405,10 +418,14 @@ export function mountAvatarEditor(box, opts) {
       [["translate", "✥ Move", "W"], ["rotate", "⟳ Turn", "E"], ["scale", "⤢ Size", "R"]].map(([k, v, key]) => '<button type="button" class="chip' + (gizmoMode === k ? " on" : "") + '" data-gm="' + k + '" title="' + v.slice(2) + " (" + key + ')">' + v + "</button>").join("") +
       '<button type="button" class="chip" id="mkUndo" title="Undo (Ctrl+Z)"' + (hist.length ? "" : " disabled") + ">↶ Undo</button>" +
       '<button type="button" class="chip" id="mkWhole" title="See the whole avatar">🧍 Whole view</button>' +
+      '<span class="mk-cam" title="Turn the camera (arrow keys) and zoom (+ / -)">' + [["◀", -0.25, 0], ["▲", 0, -0.2], ["▼", 0, 0.2], ["▶", 0.25, 0]].map(([t, x, y]) => '<button type="button" class="chip" data-cam="' + x + "," + y + '">' + t + "</button>").join("") +
+        '<button type="button" class="chip" data-zoom="0.85">＋</button><button type="button" class="chip" data-zoom="1.18">－</button></span>' +
       '<span class="mk-count">' + draft.b.length + " / " + maxPieces() + " pieces</span>" +
-      '<span class="mk-tip">Click a piece to pick it · drag empty space to look around · right-drag to slide · scroll to zoom</span>';
+      '<span class="mk-tip">Click a piece to pick it · drag empty space or use the arrow keys to turn the camera · right-drag to slide · scroll or + / - to zoom</span>';
     bar.querySelectorAll("[data-gm]").forEach((b) => (b.onclick = () => { gizmoMode = b.dataset.gm; gizmo.setMode(gizmoMode); drawBar(); }));
     bar.querySelector("#mkUndo").onclick = undoIt;
+    bar.querySelectorAll("[data-cam]").forEach((b) => (b.onclick = () => { const [x, y] = b.dataset.cam.split(",").map(Number); turnCam(x, y); }));
+    bar.querySelectorAll("[data-zoom]").forEach((b) => (b.onclick = () => zoomCam(Number(b.dataset.zoom))));
     bar.querySelector("#mkWhole").onclick = () => startStudio(true);
   }
   function drawEditor() {

@@ -17,7 +17,7 @@ import { buildObject, worldBoxes, boundsBox } from "./world.js";
 import { renderGui } from "./gui.js";
 import { startScripts } from "./scripts.js";
 import { filterText } from "./filter.js";
-import { buildAvatar, animateAvatar, loadAvatar } from "./avatar.js";
+import { buildAvatar, animateAvatar, loadAvatar, avatarSize, cameraFit } from "./avatar.js";
 import { fileUrl, updateMixers, clearMixers } from "./files.js";
 import { animateThing, motionOf, withPlay } from "./motion.js";
 import { playScare, scareSound, stopScare } from "./scare.js";
@@ -71,7 +71,9 @@ export function startPlay(world, game, opts) {
   let checkpoint = spawnAt.clone();
   const pos = spawnAt.clone(), vel = new THREE.Vector3();
   let grounded = false, groundEnt = null, facing = spawnEnt ? spawnEnt.o.rot[1] * D2R : 0;
-  let camYaw = facing, camPitch = 0.35, camDist = 14; // (camera behind the player)
+  // (camera behind the player; a big avatar (huge cosmetics, a giant skin) makes it back up so you see all of you)
+  const fit = cameraFit(avatarSize(player), camera.fov, 14);
+  let camYaw = facing, camPitch = 0.35, camDist = fit.dist;
   let coins = 0, time = 0, won = false, lost = false, driving = null, msgTimer = 0, viewCam = null;
   const mods = { speed: false, jump: false, gravity: false, fly: false, god: false }; // (GUI buttons + dev menu)
   const sc = { speed: 1, jump: 1, frozen: false, health: 100, showHealth: false }; // (set by scripts)
@@ -126,7 +128,7 @@ export function startPlay(world, game, opts) {
     }
     attack();
   }
-  const onWheel = (e) => { camDist = Math.max(5, Math.min(40, camDist + e.deltaY * 0.02)); e.preventDefault(); };
+  const onWheel = (e) => { camDist = Math.max(5, Math.min(Math.max(40, fit.dist * 2), camDist + e.deltaY * 0.02 * Math.max(1, fit.dist / 14))); e.preventDefault(); };
   window.addEventListener("keydown", onKey); window.addEventListener("keyup", onKey);
   canvas.addEventListener("pointerdown", onDown); window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -454,7 +456,7 @@ export function startPlay(world, game, opts) {
     if (held && !driving) poseArm(player.userData.limbs.armR, held.def.kind, armT);
     if (others) { others.update(dt); $("hudPeople").textContent = (others.code ? "🔒 Private " + others.code + " · " : "") + "👥 " + others.count; }
     const follow = driving ? driving.g.position : pos;
-    camTarget.copy(follow); camTarget.y += driving ? 2 : 2.4;
+    camTarget.copy(follow); camTarget.y += driving ? 2 : fit.up;
     if (driving) camYaw += angleDiff(camYaw, driving.yaw) * Math.min(1, dt * 2);
     // camera behind the player, pulled in front of any wall in between
     camDir.set(Math.sin(camYaw) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(camYaw) * Math.cos(camPitch));

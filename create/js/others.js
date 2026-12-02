@@ -23,6 +23,7 @@ export function nameTag(text, color) {
 // server = {code, create} for a private server (play with friends, net.js joinLive); a code nobody is on falls back to public.
 // arms (🎒 weapons, play.js): {held(id) -> a model for their hand, kind(id) -> "melee" / "ranged", attack(e): show their shots};
 // me().c = the weapon I hold. send(e) tells the others something happened (an attack: {a: "atk", w, p, d}).
+// arms.ev(theirAvatar, e, name), if a game gives it, gets every other event (Skin Runway: poses).
 export function startOthers(scene, key, me, say, server, arms) {
   const list = new Map(); // id -> {g, tag, at, r, from}
   let sendT = 0, count = 1;
@@ -58,6 +59,7 @@ export function startOthers(scene, key, me, say, server, arms) {
     else if (m.t === "s") { const o = list.get(m.id); if (o) state(o, m); }
     else if (m.t === "ev" && m.e && m.e.a === "atk") { const o = list.get(m.id); if (o) { o.atkT = 0.001; if (arms) arms.attack(m.e); } }
     else if (m.t === "ev" && m.e && m.e.a === "fling" && m.e.to === net.id && arms && arms.flung) { const o = list.get(m.id); arms.flung(m.e.v, o ? o.name : ""); } // (💨 their weapon flung me)
+    else if (m.t === "ev" && m.e && arms && arms.ev) { const o = list.get(m.id); if (o) arms.ev(o.g, m.e, o.name); } // (any other event: the game handles it)
     else if (m.t === "reset") { for (const id of [...list.keys()]) remove(id); count = 1; }
   };
   let net = joinLive(key, onMsg, server);

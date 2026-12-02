@@ -1,0 +1,61 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0612; color: #fff; font-family: Inter, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+#canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; outline: none; touch-action: none; }
+.hidden { display: none !important; }
+button, a.btnlike { font: inherit; }
+.big { font-family: "Lilita One", Inter, sans-serif; letter-spacing: .5px; }
+#flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 5; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 3; }
+#hud > * { pointer-events: auto; }
+#topL { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+#topL > div { background: rgba(20, 8, 31, .75); border: 1px solid rgba(255, 255, 255, .15); border-radius: 12px; padding: 8px 12px; font-weight: 800; }
+#fame b { color: #ffd23f; font-size: 18px; }
+#fame small { color: #ff8bd8; font-weight: 700; margin-left: 4px; }
+#topR { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; }
+#topR button, #topR a { height: 44px; min-width: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(20, 8, 31, .8); color: #fff; cursor: pointer; font-size: 18px; display: grid; place-items: center; text-decoration: none; }
+#topR #bWalk { background: linear-gradient(180deg, #ff4fd8, #a62ef0); border-color: #ffb3ef; font-size: 18px; box-shadow: 0 0 18px rgba(255, 79, 216, .55); }
+#topR #bWalk:disabled { opacity: .5; cursor: default; box-shadow: none; }
+#poses { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px; }
+#poses button { width: 54px; height: 54px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(20, 8, 31, .8); color: #fff; font-size: 24px; cursor: pointer; position: relative; }
+#poses button small { position: absolute; right: 5px; bottom: 2px; font-size: 10px; color: #c9b6dd; }
+#poses button.on { border-color: #ff4fd8; box-shadow: 0 0 14px rgba(255, 79, 216, .7); }
+#prompt { position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); background: rgba(20, 8, 31, .85); border: 2px solid #ff4fd8; border-radius: 14px; padding: 10px 16px; font-weight: 800; white-space: nowrap; }
+#hint { position: absolute; left: 12px; bottom: 12px; color: rgba(255, 255, 255, .6); font-size: 12px; max-width: 30vw; }
+#stick, #tJump { display: none; }
+#banner { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -50%) scale(.6); font-family: "Lilita One", sans-serif; font-size: clamp(36px, 8vw, 84px); color: #fff; text-shadow: 0 0 24px #ff4fd8, 0 4px 0 #6b1d8f; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; z-index: 4; text-align: center; white-space: nowrap; }
+#banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+#banner small { display: block; font-family: Inter, sans-serif; font-weight: 800; font-size: clamp(14px, 2.6vw, 22px); text-shadow: 0 2px 6px #000; color: #ffd23f; }
+#cards { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); display: flex; gap: 14px; z-index: 4; pointer-events: none; }
+#cards .card { width: 120px; padding: 10px 8px 12px; border-radius: 14px; background: #fff; color: #2a0f3d; text-align: center; box-shadow: 0 10px 30px rgba(0, 0, 0, .5); transform: rotateY(90deg); transition: transform .35s; }
+#cards .card.show { transform: rotateY(0); }
+#cards .card b { display: block; font-family: "Lilita One", sans-serif; font-size: 54px; line-height: 1; color: #c21fa0; }
+#cards .card span { font-weight: 800; font-size: 13px; }
+#cards .card small { display: block; font-size: 11px; color: #6a5a78; margin-top: 2px; }
+#toasts { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 4; pointer-events: none; }
+#toasts div { background: rgba(20, 8, 31, .88); border: 1px solid rgba(255, 255, 255, .18); padding: 7px 14px; border-radius: 10px; font-weight: 700; font-size: 14px; animation: tin .2s; }
+@keyframes tin { from { opacity: 0; transform: translateY(-6px); } }
+#photoBar { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: rgba(20, 8, 31, .85); border: 1px solid rgba(255, 255, 255, .2); border-radius: 14px; padding: 8px 10px 8px 14px; z-index: 4; }
+#photoBar span { font-size: 13px; color: #e6d6f5; }
+#photoBar button { height: 42px; padding: 0 14px; border-radius: 11px; border: 0; cursor: pointer; font-weight: 800; color: #fff; background: rgba(255, 255, 255, .12); }
+#photoBar #bSnap { background: linear-gradient(180deg, #ff4fd8, #a62ef0); font-size: 17px; }
+#intro { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 30%, rgba(120, 30, 160, .55), rgba(8, 4, 14, .92)); z-index: 6; padding: 16px; }
+#intro .box { max-width: 560px; width: 100%; background: rgba(20, 8, 31, .92); border: 2px solid #ff4fd8; border-radius: 22px; padding: 24px 26px; box-shadow: 0 0 60px rgba(255, 79, 216, .35); text-align: center; }
+#intro h1 { font-family: "Lilita One", sans-serif; font-size: clamp(40px, 9vw, 64px); margin: 0 0 6px; letter-spacing: 1px; text-shadow: 0 4px 0 #6b1d8f; }
+#intro h1 span { color: #ff4fd8; }
+#intro ul { text-align: left; padding-left: 4px; list-style: none; line-height: 1.6; }
+#intro .small { font-size: 13px; color: #c9b6dd; }
+#intro a { color: #ff9be6; }
+#intro #bPlay { margin: 6px 0; height: 58px; width: 220px; border-radius: 16px; border: 0; font-size: 28px; color: #fff; cursor: pointer; background: linear-gradient(180deg, #ff4fd8, #a62ef0); box-shadow: 0 6px 0 #5e1784, 0 0 30px rgba(255, 79, 216, .6); }
+#intro #bPlay:active { transform: translateY(3px); box-shadow: 0 3px 0 #5e1784; }
+#panel { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .6); z-index: 6; }
+#panel .box { max-width: 460px; background: #1a0b28; border: 1px solid #ff4fd8; border-radius: 18px; padding: 20px 22px; line-height: 1.6; }
+#panel button { margin-top: 10px; height: 42px; padding: 0 18px; border-radius: 11px; border: 0; background: #a62ef0; color: #fff; font-weight: 800; cursor: pointer; }
+body.touch #stick { display: block; position: absolute; left: 22px; bottom: 90px; width: 120px; height: 120px; border-radius: 50%; background: rgba(255, 255, 255, .08); border: 2px solid rgba(255, 255, 255, .2); }
+body.touch #stick i { position: absolute; left: 35px; top: 35px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
+body.touch #tJump { display: block; position: absolute; right: 22px; bottom: 96px; width: 76px; height: 76px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .3); background: rgba(255, 255, 255, .12); color: #fff; font-size: 30px; }
+body.touch #hint { display: none; }
+@media (max-width: 700px) {
+  #topR #bWalk { font-size: 0; padding: 0 12px; } #topR #bWalk::before { content: "🌟 Walk"; font-size: 16px; }
+  #poses button { width: 46px; height: 46px; font-size: 20px; }
+  #cards .card { width: 92px; } #cards .card b { font-size: 40px; }
+}
