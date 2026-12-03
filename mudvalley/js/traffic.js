@@ -8,7 +8,7 @@ import { makeBody, stepCar, placeModel, speedOf } from "./physics.js";
 import { LOOKS } from "./character.js";
 import { SFX } from "./sfx.js";
 
-const KINDS = ["pickup", "minitruck", "jeep", "sports", "ranch", "crew", "foxhatch", "trailboss", "crew", "pickup", "minitruck"];
+const KINDS = ["pickup", "minitruck", "jeep", "sports", "ranch", "crew", "foxhatch", "trailboss", "crew", "pickup", "minitruck", "fullsize", "trail4", "midrunner"];
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 export class Traffic {

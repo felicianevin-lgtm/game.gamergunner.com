@@ -66,6 +66,11 @@ export const VEHICLES = [
   { id: "hatch89", name: "'89 Citizen DX Hatchback", price: 3800, top: 42, acc: 10.5, grip: 8.2, turn: 2.4, off: { dirt: 0.5, grass: 0.45, mud: 0.26 }, size: 2, tow: 0, color: 0xb25349, engine: 130, crawl: 0.3, desc: "A tiny, light 1989 Japanese hatchback. 4 cylinders, a 5-speed, flip-up rear hatch and pure 80s style. Cheap, quick and easy to tune." },
   { id: "ptcruise", name: "Retro Cruiser Wagon", price: 6500, top: 40, acc: 11, grip: 8, turn: 2.2, off: { dirt: 0.5, grass: 0.45, mud: 0.28 }, size: 2, tow: 1, color: 0x5a2a6a, engine: 100, crawl: 0.35, desc: "A tall retro hatchback with big round fenders, an upright chrome grille and a TON of room inside. Cruising in style!" },
   { id: "lawntractor", name: "Lawn Tractor 42 inch", price: 1500, top: 8, acc: 7, grip: 8, turn: 2.5, off: { dirt: 0.85, grass: 1, mud: 0.5 }, size: 1, tow: 1, color: 0x3a9a3a, engine: 110, open: true, mower: true, crawl: 0.65, desc: "A classic riding mower that cuts real grass (B = blades on/off). Pulls the small trailer too." },
+  // four new trucks + an SUV (original designs, built from simple shapes like the rest of the fleet)
+  { id: "midrunner", name: "Dune Fox Double Cab Prerunner", price: 18500, top: 40, acc: 12.5, grip: 7.8, turn: 2.1, off: { dirt: 0.96, grass: 0.9, mud: 0.7 }, size: 2, tow: 1, color: 0xf2f2f2, engine: 90, air: 0.9, crawl: 0.8, desc: "A midsize 4-door desert pickup: wide fender flares, a skid plate, an LED bar in the bumper and a sport bar in the bed. Built to fly down dirt roads." },
+  { id: "trail4", name: "Canyon Tracker 4x4 SUV", price: 13500, top: 39, acc: 11.5, grip: 7.8, turn: 2.1, off: { dirt: 0.92, grass: 0.88, mud: 0.74 }, size: 2, tow: 2, color: 0x3a4a5a, engine: 84, crawl: 0.86, desc: "A tough 2000s midsize 4x4 SUV with gray cladding, a hood scoop and a roof rack. Great on trails, great for camping trips." },
+  { id: "fullsize", name: "Highline 1500 Double Cab", price: 19500, top: 39, acc: 11.5, grip: 8, turn: 1.95, off: { dirt: 0.86, grass: 0.8, mud: 0.6 }, size: 2, tow: 2, color: 0x1a3a7a, engine: 78, crawl: 0.64, desc: "A modern full-size pickup: a double cab, a tall power-dome hood, split LED headlights and a 6.5 ft bed." },
+  { id: "hd2500", name: "Heavy Hauler 2500 HD Diesel", price: 31000, top: 37, acc: 10, grip: 8, turn: 1.75, off: { dirt: 0.86, grass: 0.8, mud: 0.6 }, size: 2, tow: 2, color: 0xe8e8ea, engine: 58, crawl: 0.7, desc: "A giant heavy-duty diesel crew cab: an 8 ft bed, a huge grille, tow mirrors, cab lights on the roof and a gooseneck ball. Pulls the heaviest trailers in the valley." },
   // police cars (you get these when you join the police; they never show up at the dealership)
   { id: "cruiser", name: "Police Cruiser", price: 0, police: true, top: 40, acc: 13, grip: 8.5, turn: 2.1, off: { dirt: 0.7, grass: 0.62, mud: 0.45 }, size: 2, tow: 0, color: 0xf4f4f4, engine: 95, crawl: 0.45, desc: "A sturdy police car with a light bar and a siren (G)." },
   { id: "interceptor", name: "Police Interceptor", price: 15000, police: true, top: 52, acc: 17, grip: 9, turn: 2.2, off: { dirt: 0.6, grass: 0.5, mud: 0.35 }, size: 2, tow: 0, color: 0x1a2a5a, engine: 115, crawl: 0.35, desc: "The super fast police car. Unlocks at Sergeant rank (or buy it at the station)." },
@@ -165,7 +170,7 @@ export const canSnorkel = (v) => !v.bike && !v.boat && !v.mower && !v.police && 
 // electric moto upgrades
 export const BATTS = [{ name: "Stock 60V battery", price: 0, desc: "The battery it came with" }, { name: "Ceron 72V Power Battery", price: 1400, desc: "+15% top speed, +20% punch off the line" }];
 export const BRAKES = [{ name: "Stock brakes", price: 0, desc: "Normal brakes" }, { name: "Ultra-B 4-piston brakes", price: 650, desc: "Huge rotors + gold calipers: stops WAY faster" }];
-const INTAKE = { jeep: 1.9, racemower: 1.5, monster: 2.7, swamp: 2.7, dumper: 1.6, hauler: 1.6, excavator: 1.5, skidsteer: 1.2, trailboss: 1.45, prerunner: 1.2 };
+const INTAKE = { jeep: 1.9, racemower: 1.5, monster: 2.7, swamp: 2.7, dumper: 1.6, hauler: 1.6, excavator: 1.5, skidsteer: 1.2, trailboss: 1.45, prerunner: 1.2, midrunner: 1.2 };
 
 // how rusty it is (0 = shiny, 1 = crusty). The Rusty Pickup comes rusty.
 export const rustOf = (car) => car.rust ?? (car.id === "pickup" ? 1 : 0);
@@ -195,7 +200,7 @@ export function carFromCode(id, code, paint) {
 // a fresh owned vehicle
 export function newCar(id, uid) {
   const v = vehicleById(id);
-  return { uid, id, paint: v.color, rims: id === "sxs" || id === "sxs4" ? "black" : "chrome", tires: (v.quad || v.bike) && v.off.dirt > 0.8 || id === "dirtkart" || id === "monster" || id === "swamp" || id === "mudmower" || id === "racemower" || id === "sxs" || id === "sxs4" ? "mud" : ["jeep", "trailboss", "prerunner", "suv", "rally"].includes(id) ? "allterrain" : "street", engine: 0, limit: 1, lift: 0, neon: 0, dirt: 0, x: 0, z: 0, yaw: 0, on: null, ...(id === "drift" ? { camber: 2, ownCamber: [0, 2], offset: 2, ownOffset: [1, 2], rims: "black" } : {}) };
+  return { uid, id, paint: v.color, rims: id === "sxs" || id === "sxs4" ? "black" : "chrome", tires: (v.quad || v.bike) && v.off.dirt > 0.8 || id === "dirtkart" || id === "monster" || id === "swamp" || id === "mudmower" || id === "racemower" || id === "sxs" || id === "sxs4" ? "mud" : ["jeep", "trailboss", "prerunner", "suv", "rally", "midrunner", "trail4"].includes(id) ? "allterrain" : "street", engine: 0, limit: 1, lift: 0, neon: 0, dirt: 0, x: 0, z: 0, yaw: 0, on: null, ...(id === "drift" ? { camber: 2, ownCamber: [0, 2], offset: 2, ownOffset: [1, 2], rims: "black" } : {}) };
 }
 // final driving numbers after upgrades
 export function tune(car) {
@@ -1435,6 +1440,109 @@ BUILD.ptcruise = (C) => {
   C.pipes.push(V3(-0.55, 0.32, -2.15));
   for (const [x, z, f] of [[0.8, 1.35, 1], [-0.8, 1.35, 1], [0.8, -1.32, 0], [-0.8, -1.32, 0]]) wheel(C, x, z, 0.35, 0.26, f);
 };
+// ================================================================ midsize prerunner, 2000s SUV, modern full-size, heavy duty
+BUILD.midrunner = (C) => {
+  // a midsize double-cab desert pickup: a sloped sporty nose, big body-color fender flares, a skid plate, an LED bar, a sport bar
+  const b = C.body, P = C.paint;
+  C.len = 5.4; C.wid = 2.2; C.seat.set(0.42, 0.94, 0.02); C.hitch.set(0, 0.62, -2.8); C.hood = V3(0, 1.34, 1.7);
+  bx(b, 1.3, 0.2, 4.9, 0, 0.55, -0.05, M.dark); // frame
+  const S = shell(C, { zf: 2.65, zb: -0.55, w: 0.95, b: 0.62, s: 1.3, hood: 1.28, cowl: 1.38, roof: 1.95, ws: 0.98, wt: 0.3, rb: -0.45, wheels: [[1.62, 0.45]], nose: 0.32, drop: 0.12, roofW: 0.84, hoodW: 0.9, taper: 0.06 });
+  bedShell(C, { zf: -0.6, zb: -2.65, w: 0.95, b: 0.62, rail: 1.3, floor: 0.74, wheels: [[-1.68, 0.45]] });
+  bx(b, 1.86, 0.56, 0.07, 0, 1.02, -2.645, P); bx(b, 1.76, 0.3, 0.06, 0, 1.15, -0.62, P); // tailgate + bed front
+  backGlass(C, S); pillar(C, S, -0.02, M.dark, 0.12);
+  for (const z of [0.9, -0.02, -0.5]) seam(C, S, z); handle(C, S, 0.12); handle(C, S, -0.38); mirror(C, S, 0.86);
+  flare(C, S, 1.62, 0.45, P, 0.11); flare(C, S, -1.68, 0.45, P, 0.11);
+  truckGrille(C, S, { y: 1.2, w: 1.14, h: 0.34, bars: 2 });
+  for (const s of [-1, 1]) {
+    bx(b, 0.34, 0.1, 0.05, s * 0.66, 1.12, 2.64, M.light, 0, 0, s * 0.15); // slim angled headlights
+    bx(b, 0.1, 0.4, 0.06, s * 0.9, 1.05, -2.65, M.tail);
+    bx(b, 0.012, 0.09, 1.5, s * 0.962, 1.12, -1.62, M.dark); bx(b, 0.012, 0.05, 1.1, s * 0.962, 0.98, -1.8, M.red); // bed-side stripes
+    tube(b, V3(s * 0.82, 1.3, -0.9), V3(s * 0.7, 1.82, -1.0), 0.04, M.dark); // the sport bar
+  }
+  tube(b, V3(-0.7, 1.82, -1.0), V3(0.7, 1.82, -1.0), 0.04, M.dark);
+  bx(b, 1.95, 0.26, 0.24, 0, 0.72, 2.66, M.dark); bx(b, 1.0, 0.07, 0.04, 0, 0.74, 2.79, M.light); // bumper + LED bar
+  bx(b, 1.2, 0.06, 0.5, 0, 0.58, 2.5, M.frame, 0.25); // skid plate
+  bx(b, 1.9, 0.22, 0.22, 0, 0.68, -2.72, M.dark);
+  C.pipes.push(V3(0.6, 0.5, -2.72));
+  for (const [x, z, f] of [[0.84, 1.62, 1], [-0.84, 1.62, 1], [0.84, -1.68, 0], [-0.84, -1.68, 0]]) wheel(C, x, z, 0.42, 0.34, f);
+};
+BEDS.midrunner = { y: 0.74, z: -1.62, front: -0.62, back: -2.6 };
+BUILD.trail4 = (C) => {
+  // a 2000s midsize 4x4 SUV: smooth body, gray lower cladding + flares, a hood scoop, roof rails, a little roof spoiler
+  const b = C.body, P = C.paint;
+  C.len = 4.8; C.wid = 2.04; C.seat.set(0.42, 0.9, -0.1); C.hitch.set(0, 0.6, -2.6); C.hood = V3(0, 1.36, 1.35);
+  bx(b, 1.35, 0.2, 4.4, 0, 0.5, 0, M.dark);
+  const S = shell(C, { zf: 2.42, zb: -2.38, w: 0.95, b: 0.58, s: 1.28, hood: 1.3, cowl: 1.4, roof: 1.95, ws: 0.92, wt: 0.28, rb: -2.25, wheels: [[1.45, 0.44], [-1.45, 0.44]], nose: 0.24, drop: 0.1, roofW: 0.86, hoodW: 0.9, taper: 0.06 });
+  backGlass(C, S); pillar(C, S, -0.08, M.dark, 0.13); pillar(C, S, -1.15, P, 0.2);
+  for (const z of [0.88, -0.08, -1.1]) seam(C, S, z); handle(C, S, 0.1); handle(C, S, -0.95); mirror(C, S, 0.8);
+  flare(C, S, 1.45, 0.44, M.trim, 0.07); flare(C, S, -1.45, 0.44, M.trim, 0.07);
+  truckGrille(C, S, { y: 1.24, w: 1.0, h: 0.3, bars: 3 });
+  bx(b, 0.5, 0.07, 0.36, 0, 1.36, 1.85, M.dark); bx(b, 0.42, 0.05, 0.03, 0, 1.38, 2.03, M.grate); // the hood scoop
+  for (const s of [-1, 1]) {
+    const q = at(S, 0);
+    for (const [z0, z1] of [[0.9, -0.9], [2.38, 1.98], [-1.98, -2.36]]) bx(b, 0.03, 0.24, z0 - z1, s * (q.wb + 0.012), 0.72, (z0 + z1) / 2, M.trim); // cladding
+    bx(b, 0.36, 0.2, 0.05, s * 0.64, 1.12, 2.41, M.light); bx(b, 0.08, 0.12, 0.05, s * 0.88, 1.1, 2.39, M.white); // headlights + corner lights
+    bx(b, 0.14, 0.08, 0.04, s * 0.7, 0.7, 2.53, M.light); // fog lights
+    bx(b, 0.1, 0.42, 0.06, s * 0.88, 1.3, -2.38, M.tail);
+    bx(b, 0.05, 0.06, 2.6, s * 0.74, 2.0, -0.75, M.dark); // roof rails
+    bx(b, 0.16, 0.06, 1.8, s * 1.0, 0.56, 0, M.trim); // step bars
+  }
+  for (const z of [0.2, -1.6]) bx(b, 1.48, 0.04, 0.05, 0, 2.04, z, M.dark);
+  bx(b, 1.5, 0.05, 0.22, 0, 1.94, -2.3, M.dark, -0.1); // roof spoiler
+  bx(b, 1.92, 0.3, 0.22, 0, 0.72, 2.4, M.trim); bx(b, 1.9, 0.24, 0.22, 0, 0.7, -2.4, M.trim);
+  C.pipes.push(V3(-0.65, 0.48, -2.42));
+  for (const [x, z, f] of [[0.82, 1.45, 1], [-0.82, 1.45, 1], [0.82, -1.45, 0], [-0.82, -1.45, 0]]) wheel(C, x, z, 0.4, 0.3, f);
+};
+BUILD.fullsize = (C) => {
+  // a modern full-size double cab: flat tall nose, a body-color bar across the grille, split LED headlights, a power-dome hood
+  const b = C.body, P = C.paint;
+  C.len = 6.15; C.wid = 2.12; C.seat.set(0.45, 1.02, 0.05); C.hitch.set(0, 0.62, -3.12); C.hood = V3(0, 1.58, 1.8);
+  bx(b, 1.5, 0.22, 5.8, 0, 0.5, -0.1, M.dark);
+  const S = shell(C, { zf: 3.0, zb: -0.95, w: 1.03, b: 0.62, s: 1.42, hood: 1.55, cowl: 1.6, roof: 2.04, ws: 1.15, wt: 0.38, rb: -0.85, wheels: [[1.92, 0.52]], nose: 0.12, drop: 0.04, roofW: 0.9, hoodW: 0.99, taper: 0.04 });
+  bedShell(C, { zf: -1.0, zb: -3.0, w: 1.03, b: 0.62, rail: 1.42, floor: 0.74, wheels: [[-2.0, 0.52]] }); // (a 6.5 ft bed)
+  bx(b, 2.02, 0.78, 0.07, 0, 1.02, -2.995, P); bx(b, 1.88, 0.32, 0.06, 0, 1.26, -1.02, P);
+  backGlass(C, S); pillar(C, S, 0.02, M.dark, 0.14); pillar(C, S, -0.88, P, 0.14);
+  for (const z of [1.1, 0.02, -0.82]) seam(C, S, z); handle(C, S, 0.2); handle(C, S, -0.66); mirror(C, S, 1.0);
+  bx(b, 1.3, 0.62, 0.06, 0, 1.2, 3.012, M.dark); bx(b, 1.36, 0.06, 0.07, 0, 0.92, 3.03, M.chrome); bx(b, 1.36, 0.05, 0.07, 0, 1.06, 3.03, M.chrome); // the grille
+  bx(b, 1.96, 0.13, 0.08, 0, 1.3, 3.03, P); // the big body-color bar across it
+  for (const s of [-1, 1]) {
+    bx(b, 0.34, 0.035, 0.05, s * 0.8, 1.45, 3.01, M.light); bx(b, 0.24, 0.15, 0.05, s * 0.8, 1.16, 3.0, M.light); // split headlights (LED strip up top)
+    bx(b, 0.04, 0.03, 1.4, s * 0.42, 1.585, 2.1, P); // power-dome hood ridges
+    bx(b, 0.1, 0.46, 0.06, s * 0.98, 1.17, -3.0, M.tail); bx(b, 0.18, 0.06, 1.9, s * 1.08, 0.6, 0.1, M.trim); // taillights, running boards
+  }
+  bx(b, 2.1, 0.32, 0.26, 0, 0.74, 3.06, M.chrome); bx(b, 1.7, 0.16, 0.22, 0, 0.54, 3.0, M.dark);
+  bx(b, 2.08, 0.26, 0.24, 0, 0.68, -3.1, M.chrome); bx(b, 0.18, 0.18, 0.3, 0, 0.6, -3.24, M.dark); bx(b, 0.32, 0.05, 0.04, 0, 1.99, -0.94, M.tail);
+  C.pipes.push(V3(-0.75, 0.52, -3.08));
+  for (const [x, z, f] of [[0.86, 1.92, 1], [-0.86, 1.92, 1], [0.86, -2.0, 0], [-0.86, -2.0, 0]]) wheel(C, x, z, 0.46, 0.34, f);
+};
+BEDS.fullsize = { y: 0.74, z: -2.0, front: -1.04, back: -2.98 };
+BUILD.hd2500 = (C) => {
+  // a heavy-duty diesel crew cab with a long bed: very tall flat hood with a scoop, a giant grille, tow mirrors, cab lights
+  const b = C.body, P = C.paint, amber = new THREE.MeshBasicMaterial({ color: 0xffa020 });
+  C.len = 7.5; C.wid = 2.25; C.seat.set(0.46, 1.16, 0.2); C.hitch.set(0, 0.72, -4.22); C.hood = V3(0, 1.745, 2.0);
+  bx(b, 1.6, 0.26, 7.0, 0, 0.6, -0.4, M.dark);
+  const S = shell(C, { zf: 3.25, zb: -1.5, w: 1.06, b: 0.72, s: 1.55, hood: 1.72, cowl: 1.76, roof: 2.2, ws: 1.32, wt: 0.55, rb: -1.38, wheels: [[2.1, 0.56]], nose: 0.12, drop: 0.04, roofW: 0.92, hoodW: 1.02, taper: 0.04 });
+  bedShell(C, { zf: -1.55, zb: -3.95, w: 1.06, b: 0.72, rail: 1.55, floor: 0.86, wheels: [[-2.7, 0.56]] }); // (an 8 ft bed)
+  bx(b, 2.08, 0.84, 0.07, 0, 1.13, -3.945, P); bx(b, 1.94, 0.34, 0.06, 0, 1.38, -1.57, P);
+  backGlass(C, S); pillar(C, S, 0.0, M.dark, 0.15); pillar(C, S, -1.4, P, 0.16);
+  for (const z of [1.28, 0.0, -1.4]) seam(C, S, z); handle(C, S, 0.2); handle(C, S, -1.2); mirror(C, S, 1.18, true);
+  flare(C, S, 2.1, 0.56, M.trim, 0.05); flare(C, S, -2.7, 0.56, M.trim, 0.05);
+  bx(b, 0.62, 0.1, 0.7, 0, 1.78, 2.6, M.dark); bx(b, 0.56, 0.06, 0.04, 0, 1.8, 2.96, M.grate); // the hood scoop
+  bx(b, 1.74, 0.86, 0.05, 0, 1.3, 3.262, M.chrome); bx(b, 1.6, 0.74, 0.06, 0, 1.3, 3.268, M.dark); // the giant grille
+  for (const y of [1.05, 1.3, 1.55]) bx(b, 1.6, 0.07, 0.07, 0, y, 3.28, M.chrome);
+  for (const s of [-1, 1]) {
+    bx(b, 0.16, 0.44, 0.05, s * 0.93, 1.36, 3.25, M.light); // tall headlights
+    bx(b, 0.08, 0.12, 0.12, s * 0.6, 0.62, 3.42, M.red); // tow hooks
+    bx(b, 0.1, 0.5, 0.06, s * 1.0, 1.3, -3.95, M.tail); bx(b, 0.22, 0.06, 2.8, s * 1.12, 0.66, -0.1, M.trim);
+  }
+  for (let i = -2; i <= 2; i++) bx(b, 0.1, 0.05, 0.07, i * 0.22, 2.225, 0.5, amber); // cab lights on the roof
+  bx(b, 2.24, 0.36, 0.3, 0, 0.84, 3.32, M.chrome); bx(b, 1.9, 0.18, 0.24, 0, 0.6, 3.26, M.dark);
+  bx(b, 2.16, 0.3, 0.26, 0, 0.8, -4.04, M.chrome); bx(b, 0.18, 0.18, 0.3, 0, 0.7, -4.2, M.dark); bx(b, 0.34, 0.05, 0.04, 0, 2.15, -1.4, M.tail);
+  cy(b, 0.05, 0.12, 0, 0.92, -2.7, M.chrome, 8); // gooseneck ball
+  C.pipes.push(V3(0.8, 0.6, -4.0));
+  for (const [x, z, f] of [[0.9, 2.1, 1], [-0.9, 2.1, 1], [0.9, -2.7, 0], [-0.9, -2.7, 0]]) wheel(C, x, z, 0.5, 0.38, f);
+};
+BEDS.hd2500 = { y: 0.86, z: -2.75, front: -1.6, back: -3.9 };
 BUILD.lawntractor = (C) => mower(C, false, true);
 BUILD.cruiser = (C) => police(C, false);
 BUILD.interceptor = (C) => police(C, true);
