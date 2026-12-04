@@ -361,6 +361,7 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (["w", "a", "s", "d", " ", "q", "f", "r", "g", "1", "2", "3", "4", "shift", "tab", "arrowleft", "arrowright", "arrowup", "arrowdown"].includes(k)) e.preventDefault();
   if (e.repeat) return;
+  if (k === "tab" && !menuOpen) { setChatHidden(!chatHidden); return; } // (Tab: show / hide the chat)
   if ((k === "t" || k === "enter") && !menuOpen) { e.preventDefault(); openChat(); return; }
   keys.add(k);
   if (!me || menuOpen) return;
@@ -504,7 +505,7 @@ const hideBtn = document.createElement("button"); hideBtn.type = "button"; hideB
 function setChatHidden(h) {
   chatHidden = h; if (h && chatOpen) closeChat();
   chatEl.classList.toggle("hidden", h); chatBtn.classList.toggle("hidden", h);
-  hideBtn.textContent = h ? "💬 Show chat" : "🙈 Hide chat"; hideBtn.blur();
+  hideBtn.textContent = h ? "💬 Show chat (Tab)" : "🙈 Hide chat (Tab)"; hideBtn.blur();
   try { localStorage.setItem("clash_chat_off", h ? "1" : "0"); } catch {}
 }
 let chatOpen = false, chatLastSend = 0;
@@ -518,7 +519,7 @@ function chatFade() { const now = Date.now(); for (const d of $("chatLog").child
 setInterval(chatFade, 1000);
 function openChat() {
   if (menuOpen) return;
-  if (chatHidden) { showToast("Chat is hidden. Click 💬 Show chat to turn it back on", "#aab"); return; }
+  if (chatHidden) { showToast("Chat is hidden. Press Tab to show it", "#aab"); return; }
   chatOpen = true; keys.clear(); $("chatForm").classList.remove("hidden"); chatEl.classList.add("open"); chatFade();
   setTimeout(() => $("chatIn").focus(), 0);
 }
@@ -532,7 +533,7 @@ $("chatForm").onsubmit = (e) => {
   chatLastSend = Date.now(); net.send({ t: "chat", m: text.slice(0, 80) }); $("chatIn").value = "";
 };
 setChatHidden(chatHidden);
-$("chatIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeChat(); } });
+$("chatIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeChat(); } else if (e.key === "Tab") { e.preventDefault(); setChatHidden(true); } });
 function feedNote(text) { const d = document.createElement("div"); d.className = "note"; d.textContent = text; $("feed").prepend(d); setTimeout(() => d.remove(), 4000); }
 let toastT = null;
 function showToast(text, color) { const t = $("toast"); t.textContent = text; t.style.color = color || "#fff"; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1800); }
@@ -695,7 +696,7 @@ function tick(dt) {
 // ---------------------------------------------------------------- start
 $("controls").innerHTML = touch
   ? "Left side: move · Right side: drag to look · Tap the buttons to punch, use moves, dash and block · 💬 to chat"
-  : "<b>WASD</b> move · <b>Space</b> jump · <b>Click</b> punch (4-hit combo) · <b>1 2 3 4</b> moves · <b>R</b> ultimate · <b>G</b> domain expansion · <b>Q</b> dash (hold A / D to dodge sideways) · <b>F</b> block · <b>Shift</b> Shift Lock · <b>Right-drag</b> or <b>arrow keys</b> look · <b>Wheel</b> zoom · <b>T</b> chat";
+  : "<b>WASD</b> move · <b>Space</b> jump · <b>Click</b> punch (4-hit combo) · <b>1 2 3 4</b> moves · <b>R</b> ultimate · <b>G</b> domain expansion · <b>Q</b> dash (hold A / D to dodge sideways) · <b>F</b> block · <b>Shift</b> Shift Lock · <b>Right-drag</b> or <b>arrow keys</b> look · <b>Wheel</b> zoom · <b>T</b> chat · <b>Tab</b> show / hide chat";
 if (touch) document.body.classList.add("touch");
 buildMenu();
 openMenu("");
