@@ -16,13 +16,20 @@ import { vehicleById, newCar, bakeGroup } from "./vehicles.js";
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const isPlane = (c) => !!(c && vehicleById(c.s.id).plane);
-export const FLY = { ceiling: 420, crashV: 7.5, pitchRate: 0.85, rollRate: 2.8, rudder: 0.5, gravity: 9.8 };
+export const FLY = { ceiling: 420, crashV: 9, hardV: 16, blastV: 22, blastHit: 38, pitchRate: 0.85, rollRate: 2.8, rudder: 0.5, gravity: 9.8 };
 
 // ---------------------------------------------------------------- one step of flying (or rolling on the ground)
-// inp = { w: 0..1 (W), s: 0..1 (S), steer: -1..1 (A / D: roll), yaw: -1..1 (arrow keys: turn the nose), hand: Space }. Sets b.crash = how hard you hit something (main.js turns it into damage)
+// inp = { w: 0..1 (W), s: 0..1 (S), steer: -1..1 (A / D: roll), yaw: -1..1 (arrow keys: turn the nose), hand: Space }.
+// Sets b.rough = damage points from a rough landing / a bump (scratches, smoke... it adds up), and b.crash only for a
+// real smash (a nose dive, a belly flop from way up, a building at full speed): main.js blows that one up.
+// b.gear: 1 = landing gear down, 0 = up (G in main.js); b.gearK slides between them (the gear takes ~1.5 s to fold)
 export function stepPlane(b, inp, dt) {
   const v = vehicleById(b.car.id), t = b.t, top = t.top, vTO = v.takeoff || 22, stall = v.stall || 15;
-  b.hit = 0; b.land = 0; b.crash = 0; b.wa = 0; b.sa = 0; b.burn = false; b.mudD = 0; b.heat = 0; b.wheelie = false; b.stoppie = false;
+  b.hit = 0; b.land = 0; b.crash = 0; b.rough = 0; b.scrape = 0; b.belly = 0;
+  if (b.gear == null) b.gear = 1;
+  if (!Number.isFinite(b.gearK)) b.gearK = 1; // (the gear starts down)
+  b.gearK = clamp(b.gearK + clamp(b.gear - b.gearK, -dt * 0.7, dt * 0.7), 0, 1);
+  const drop = (b.model && b.model.bellyDrop || 0) * (1 - b.gearK), belly = b.gearK < 0.5; b.wa = 0; b.sa = 0; b.burn = false; b.mudD = 0; b.heat = 0; b.wheelie = false; b.stoppie = false;
   const W = inp.w || 0, Sk = inp.s || 0, st = inp.steer || 0;
   b.spd = b.spd || 0;
   const fl = (x, z) => { const g = groundAt(x, z); return g < WATER_Y ? WATER_Y : g; }; // (the water is a floor too)
@@ -31,7 +38,9 @@ export function stepPlane(b, inp, dt) {
   if (!b.air) {
     // ---- on the ground: taxi like a car, then rush down the runway and pull up
     const wet = waterOver(b.x, b.z);
-    if (W > 0.05) b.spd += t.acc * W * Math.max(0.04, 1 - (b.spd / top) ** 2) * (wet ? 0.4 : 1) * dt;
+    if (belly) { // on its belly (the gear is up): it scrapes along and stops. Put the gear down (G) to stand back up
+      b.spd -= Math.sign(b.spd) * Math.min(Math.abs(b.spd), (5 + Math.abs(b.spd) * 0.35) * dt); b.scrape = Math.abs(b.spd) > 1.5 ? Math.abs(b.spd) : 0;
+    } else if (W > 0.05) b.spd += t.acc * W * Math.max(0.04, 1 - (b.spd / top) ** 2) * (wet ? 0.4 : 1) * dt;
     else if (Sk > 0.05) b.spd = b.spd > 0.5 ? b.spd - 13 * Sk * dt : Math.max(b.spd - 3 * Sk * dt, -3.5); // (S alone = brake, then back up)
     else b.spd -= Math.sign(b.spd) * Math.min(Math.abs(b.spd), (wet ? 3 : 1.2) * dt);
     if (inp.hand) b.spd -= Math.sign(b.spd) * Math.min(Math.abs(b.spd), 11 * dt);
@@ -46,7 +55,7 @@ export function stepPlane(b, inp, dt) {
     b.pitch += (Math.atan2(hF - hB, len * 0.7) - b.pitch) * Math.min(1, dt * 10);
     b.vx = fx * b.spd; b.vz = fz * b.spd; b.vy = 0;
     // fast enough + holding W and S (gas + pull up) = lift off!
-    if (b.spd > vTO && Sk > 0.3 && !wet) { b.air = true; b.airT = 0; b.pitch = Math.max(b.pitch, 0.1); b.vy = 2.5; b.y += 0.15; }
+    if (b.spd > vTO && Sk > 0.3 && !wet && !belly) { b.air = true; b.airT = 0; b.pitch = Math.max(b.pitch, 0.1); b.vy = 2.5; b.y += 0.15; }
     // stopped on the water: the engine floods (main.js tows you out, like a car in the lake)
     b.flood = wet && Math.abs(b.spd) < 8 ? Math.min(1, (b.flood || 0) + dt * 0.7) : Math.max(0, (b.flood || 0) - dt);
     b.floodT = b.flood > 0.5 ? (b.floodT || 0) + dt : 0;
@@ -54,7 +63,8 @@ export function stepPlane(b, inp, dt) {
     // ---- flying
     b.airT += dt; b.flood = 0; b.floodT = 0;
     const power = inp.hand ? 0.12 : 1, lift = clamp((b.spd - stall * 0.75) / (stall * 0.5), 0, 1);
-    b.spd += (t.acc * 0.75 * power * Math.max(0, 1 - (b.spd / top) ** 2) - FLY.gravity * Math.sin(b.pitch) - (1 - power) * 0.08 * b.spd) * dt;
+    const topA = top * (1 + 0.1 * (1 - b.gearK)); // (gear up: less drag, a bit faster)
+    b.spd += (t.acc * 0.75 * power * Math.max(0, 1 - (b.spd / topA) ** 2) - FLY.gravity * Math.sin(b.pitch) - (1 - power) * 0.08 * b.spd) * dt;
     b.spd = clamp(b.spd, 0, top * 1.45);
     // S pulls the nose up, W pushes it down: from the PILOT's point of view. Rolled on your side, pulling turns you;
     // upside down, pulling sends the nose toward the ground. Banked or upside down, the nose slowly sags too.
@@ -86,13 +96,17 @@ export function stepPlane(b, inp, dt) {
   const floor = fl(b.x, b.z);
   if (b.air) {
     if (b.y <= floor) {
-      const down = -b.vy, wet = waterOver(b.x, b.z);
-      if (!wet && down < FLY.crashV && Math.abs(b.roll) < 0.55 && b.pitch > -0.32 && b.pitch < 0.6) {
-        b.air = false; b.land = down; b.y = floor; b.vy = 0; b.airT = 0; b.suspV = (b.suspV || 0) - Math.min(down, 10) * 0.12; // a good landing!
-      } else if (wet && down < 5 && b.spd < 30 && Math.abs(b.roll) < 0.6) { b.air = false; b.y = floor; b.vy = 0; b.spd *= 0.4; b.splash = 1; } // (a splash landing)
-      else { b.crash = Math.max(b.crash, Math.hypot(b.spd, down)); b.air = false; b.y = floor; b.vy = 0; b.spd *= 0.15; b.roll = clamp(b.roll, -0.5, 0.5); }
+      const down = -b.vy, wet = waterOver(b.x, b.z), ar = Math.abs(b.roll), level = ar < 0.6 && b.pitch > -0.4 && b.pitch < 0.65;
+      const touch = () => { b.air = false; b.y = floor - drop; b.vy = 0; b.airT = 0; };
+      if (wet && down < 6 && b.spd < 34 && ar < 0.7) { touch(); b.spd *= 0.4; b.splash = 1; if (down > 3) b.rough = (down - 3) * 4; } // (a splash landing)
+      else if (!wet && level && !belly && down < FLY.hardV) { // wheels first: a landing! (a hard one shakes things loose)
+        touch(); b.land = down; b.suspV = (b.suspV || 0) - Math.min(down, 10) * 0.12;
+        if (down > FLY.crashV) b.rough = 10 + (down - FLY.crashV) * 4; else if (down > 5.5) b.rough = (down - 5.5) * 2.5;
+      } else if (!wet && level && belly && down < FLY.hardV) { touch(); b.belly = 1; b.rough = 8 + Math.min(30, b.spd * 0.35) + Math.max(0, down - 5) * 2; } // a belly landing: scrapes, no boom
+      else if (down > FLY.blastV || b.pitch < -0.8 && b.spd > 30 || ar > 1.2 && down > 10) { b.crash = Math.max(b.crash, Math.hypot(b.spd, down)); touch(); b.spd *= 0.15; b.roll = clamp(b.roll, -0.5, 0.5); } // (a nose dive / upside down into the ground: it's over)
+      else { touch(); b.rough = 22 + down * 2 + Math.min(25, b.spd * 0.3); b.spd *= 0.4; b.roll = clamp(b.roll, -0.3, 0.3); b.pitch = clamp(b.pitch, -0.2, 0.2); } // (a bad landing: it hurts, but you live)
     }
-  } else { b.y = floor; b.alt = 0; }
+  } else { b.y = floor - drop; b.alt = 0; }
   // bump into buildings, trees, the hangar, the tower... (flying into one at speed = a crash)
   const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), nC = Math.max(3, Math.ceil(len / 5)), rad = Math.min(2.6, (b.model ? b.model.wid : 1.8) * 0.5);
   for (let k = 0; k < nC; k++) {
@@ -102,7 +116,7 @@ export function stepPlane(b, inp, dt) {
     if (b.air && p.top > 90 && b.y - groundAt(cx, cz) > 12) continue;
     b.x += p.x - cx; b.z += p.z - cz;
     const vn = b.vx * p.nx + b.vz * p.nz;
-    if (vn < 0) { if (b.air || Math.abs(b.spd) > 14) b.crash = Math.max(b.crash, Math.abs(b.spd)); else b.hit = Math.max(b.hit, -vn); b.spd *= 0.25; b.vx -= p.nx * vn; b.vz -= p.nz * vn; }
+    if (vn < 0) { const sp = Math.abs(b.spd); if (sp > FLY.blastHit) b.crash = Math.max(b.crash, sp); else if (b.air || sp > 14) b.rough = Math.max(b.rough, 6 + sp * 1.4); else b.hit = Math.max(b.hit, -vn); b.spd *= 0.25; b.vx -= p.nx * vn; b.vz -= p.nz * vn; }
   }
   b.vf = b.spd; b.slip = 0; b.surf = b.air ? SURF.GRASS : surfaceAt(b.x, b.z); b.depth = 0; b.flipped = false;
   b.bodyPitch = 0; b.bodyRoll = 0; b.sink = 0;
@@ -198,7 +212,7 @@ export class Airfield {
   // put a plane back on its spot (fixed up)
   sendHome(sl) {
     const c = sl.c, b = c.b; this.api.reset(c);
-    Object.assign(b, { x: sl.x, z: sl.z, yaw: HOME_YAW, vx: 0, vz: 0, vy: 0, spd: 0, air: false, pitch: 0, roll: 0, flipped: false, yawRate: 0 });
+    Object.assign(b, { x: sl.x, z: sl.z, yaw: HOME_YAW, vx: 0, vz: 0, vy: 0, spd: 0, air: false, pitch: 0, roll: 0, flipped: false, yawRate: 0, gear: 1, gearK: 1 });
     b.y = groundAt(sl.x, sl.z); sl.awayT = 0;
   }
   update(dt) {

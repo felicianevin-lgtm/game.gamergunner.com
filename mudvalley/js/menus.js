@@ -365,7 +365,7 @@ function phone(view = "home") {
       <div class="btns"><button type="button" class="small" data-a="invert">${C.invert ? "✓ Up/down is flipped" : "Flip camera up/down"}</button></div>
       <div class="btns"><button type="button" class="small" data-a="resetKeys">↺ Put all controls back to normal</button></div>`;
   }
-  if (view === "settings") html = `<h2>⚙️ SETTINGS</h2>${back}<div class="btns"><button type="button" class="mid" data-a="view" data-v="controls">🎮 Controls</button></div>${gfxHtml()}<div class="btns"><button type="button" class="mid" data-a="mute">${S.muted ? "🔇 Sound is OFF" : "🔊 Sound is ON"}</button></div><div class="btns"><button type="button" class="mid" data-a="daymode">${["🌗 Day + night cycle", "☀️ Always day", "🌙 Always night"][S.dayMode || 0]}</button></div><div class="btns"><button type="button" class="mid" data-a="radio">📻 Country radio (N)</button></div>
+  if (view === "settings") html = `<h2>⚙️ SETTINGS</h2>${back}<div class="btns"><button type="button" class="mid" data-a="view" data-v="controls">🎮 Controls</button></div>${gfxHtml()}<div class="btns"><button type="button" class="mid" data-a="mute">${S.muted ? "🔇 Sound is OFF" : "🔊 Sound is ON"}</button></div><div class="btns"><button type="button" class="mid" data-a="daymode">${["🌗 Day + night cycle", "☀️ Always day", "🌙 Always night"][S.dayMode || 0]}</button>${GM.timeInfo().lobby ? `<small style="display:block">In a lobby everyone shares the same time of day.</small>` : ""}</div><div class="btns"><button type="button" class="mid" data-a="radio">📻 Country radio (N)</button></div>
     <h3>Texting friends</h3><p class="note">Quick texts and “send my location” always work in a lobby. Typing your own texts is <b>${S.chatOn ? "ON" : "OFF"}</b> (it’s filtered: no links, no phone numbers, no bad words). A grown-up can turn it off here.</p><div class="btns"><button type="button" class="small" data-a="chatOn">${S.chatOn ? "Turn typing OFF" : "Turn typing ON"}</button></div><h3>Start over</h3><p class="note">This deletes your money, rides and houses in this browser.</p><div class="btns"><button type="button" class="small" data-a="wipe">🗑️ Reset my game</button></div><p class="note"><a class="back" href="../#/">← Back to GunnerVerse</a></p>`;
   if (view === "help") html = `<h2>❓ HELP</h2>${back}${helpHtml()}`;
   if (view === "career") html = careerHtml(back);
@@ -399,6 +399,11 @@ function phone(view = "home") {
       <div class="btns">${[1000, 10000, 100000, 1000000].map((n) => `<button type="button" class="small" data-a="devAdd" data-v="${n}">+${money(n)}</button>`).join("")}<button type="button" class="small" data-a="devSetN" data-v="0">Set to $0</button></div>
       <h3>🚗 Free ride</h3><select id="devRide" style="font:inherit;padding:6px;border-radius:8px">${VEHICLES.map((v) => `<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select>
       <div class="btns"><button type="button" class="mid" data-a="devCar">GET IT FREE</button></div><p class="note">Free rides don't care if your garage is full.</p>
+      <h3>🌗 Day + night ${(() => { const T = GM.timeInfo(); return `<small>(${T.lobby ? "for everyone in the lobby" : "just you, you're not in a lobby"} · now ${T.text}${T.m ? (T.m === 1 ? ", always day" : ", always night") : ""})</small>`; })()}</h3>
+      <p class="note">Jump to a time (the day keeps going from there):</p>
+      <div class="btns">${[["🌅 Sunrise", 0.26], ["☀️ Noon", 0.5], ["🌇 Sunset", 0.77], ["🌙 Midnight", 0.0]].map(([n, t]) => `<button type="button" class="small" data-a="devTime" data-v="0:${t}">${n}</button>`).join("")}</div>
+      <p class="note">Or lock it:</p>
+      <div class="btns"><button type="button" class="small" data-a="devTime" data-v="1:">☀️ Always day</button><button type="button" class="small" data-a="devTime" data-v="2:">🌙 Always night</button><button type="button" class="small" data-a="devTime" data-v="0:">🔁 Normal day + night</button></div>
       <h3>🏠 Houses</h3><div class="btns"><button type="button" class="small" data-a="devHouses">Own every house</button></div>
       <h3>🚨 Wanted stars</h3><div class="btns">${[0, 1, 2, 3, 4, 5].map((n) => `<button type="button" class="small" data-a="devWanted" data-v="${n}">${n ? "★".repeat(n) : "Clear"}</button>`).join("")}</div>
       <h3>🏆 Build contest</h3><p class="note">Players' builds go to the GunnerVerse 🛠 Dev menu (your profile on the GunnerVerse home page → 🛠 Dev menu → 🏆 Mud Valley build contest). Pick 3 winners there and they show up at Valley Motors for everyone.</p>
@@ -426,6 +431,7 @@ function phone(view = "home") {
     if (a === "devSetN") { GM.devMoney(+val); phone("dev"); return; }
     if (a === "devAdd") { GM.devMoney(S.money + +val); SFX.cash(); phone("dev"); return; }
     if (a === "devCar") { GM.devCar(document.getElementById("devRide").value); return; }
+    if (a === "devTime") { const [m, t] = String(val).split(":"); const r = GM.devTime(+m, t === "" ? null : +t); SFX.click(); if (r === "solo") H.toast("🕒 Time changed", "Just for you. Join a lobby to change it for everyone.", "", 2200); setTimeout(() => phone("dev"), 250); return; }
     if (a === "devHouses") { GM.devHouses(); phone("dev"); return; }
     if (a === "devWanted") { GM.devWanted(+val); SFX.click(); return; }
     if (a === "sendIdea") {

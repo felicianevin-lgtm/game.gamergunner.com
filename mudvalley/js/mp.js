@@ -97,7 +97,7 @@ export class MP {
     const A = this.api;
     switch (m.t) {
       case "welcome":
-        this.id = m.id; this.name = m.n; this.host = m.h; this.rt = m.rt || ""; this.status = "in"; this.chatRoom = m.cr !== 0; this.copsOn = m.co !== 0; this.parkSent = ""; this.parkT = 0.3; this.roomSent = null; this.rideSent = null;
+        this.id = m.id; this.name = m.n; this.host = m.h; this.rt = m.rt || ""; this.status = "in"; this.chatRoom = m.cr !== 0; this.copsOn = m.co !== 0; this.skew = m.sn ? m.sn - Date.now() : 0; this.timeSet = m.mt || null; this.parkSent = ""; this.parkT = 0.3; this.roomSent = null; this.rideSent = null;
         if (!m.re) { this.ping(); this.say("", "You joined lobby " + this.code + " as " + m.n + ".", "sys"); }
         this.clearPlayers(); for (const p of m.players || []) this.addPlayer(p); // (after a reconnect too: everybody comes back, not just whoever joins next)
         this.sendLook(); this.sendRole(true); this.lastCar = null; A.changed(); break;
@@ -105,6 +105,7 @@ export class MP {
       case "mvroom": { const p = this.players.get(m.id); if (p) p.room = typeof m.r === "string" ? m.r : ""; break; }
       case "mvride": { const p = this.players.get(m.id); if (p) { p.ride = m.d | 0; if (m.d === this.id) A.toast("🚗 " + p.n + " hopped in your ride!", "", "good", 2500); } break; }
       case "mvpark": { const p = this.players.get(m.id); if (p && Array.isArray(m.l)) this.setPark(p, m.l); break; }
+      case "mvtime": { this.timeSet = { m: m.m | 0, o: +m.o || 0 }; const w = m.by ? m.by + " " : "Someone ", t = ["changed the time of day", "made it always day ☀️", "made it always night 🌙"][m.m | 0] || "changed the time"; this.say("", "🛠 " + w + t + " for everyone.", "sys"); A.toast(m.m === 2 ? "🌙 Night time!" : m.m === 1 ? "☀️ Day time!" : "🕒 Time changed", w + t + " for everyone.", "", 2600); break; }
       case "mvcops": { const was = this.copsOn; this.copsOn = !!m.c; if (was !== this.copsOn) { this.say("", m.c ? "🚓 The host turned the cops ON." : "🚫🚓 The host turned the cops OFF. No police in this lobby!", "sys"); A.toast(m.c ? "🚓 Cops are ON" : "🚫 Cops are OFF", m.c ? "" : "Nobody gets chased in this lobby.", m.c ? "warn" : "good", 3000); A.changed(); } break; }
       case "mvrole": { const p = this.players.get(m.id); if (p) { const r = ROLES[m.r] || "civ", w = m.w | 0; if (p.role !== r || p.wanted !== w) { p.role = r; p.wanted = w; this.retag(p); } } break; }
       case "mvzap": { const p = this.players.get(m.id); if (p) A.zapped(p, m.k); break; }
@@ -175,6 +176,9 @@ export class MP {
   retag(p) { if (!p.tag) return; this.api.scene.remove(p.tag); p.tag.material.map.dispose(); p.tag = tag(tagText(p)); this.api.scene.add(p.tag); this.api.changed(); }
   // your career + wanted stars (sent when they change, and every few seconds for people who just joined)
   sendRole(now) { if (!this.on) return; const r = ROLES.indexOf(S.role), w = S.wanted | 0; if (now || r !== this.lastRole || w !== this.lastWanted) { this.lastRole = r; this.lastWanted = w; this.roleT = 5; this.send({ t: "mvrole", r: Math.max(0, r), w }); } }
+  // the lobby's shared clock: m 0 = cycle, 1 = always day, 2 = always night; o = seconds added; now = the server's time (ms)
+  lobbyTime() { return this.on ? { m: this.timeSet ? this.timeSet.m : 0, o: this.timeSet ? this.timeSet.o : 0, now: Date.now() + (this.skew || 0) } : null; }
+  sendTime(m, o) { if (this.on) this.send({ t: "mvtime", m, o }); }
   zap(id, k) { this.send({ t: "mvzap", id, k }); }
   bump(id, vx, vz) { if (this.on) this.send({ t: "mvbump", id, v: [Math.round(vx * 10) / 10, Math.round(vz * 10) / 10] }); }
   // does a friend have this ride out (flying it, or parked somewhere)? (the airfield planes: flight.js)
@@ -271,7 +275,8 @@ export class MP {
         const wa = A[2], rz = wa < 0 ? p.car.frontZ || 0 : p.car.rearZ || 0; // (negative = a stoppie, around the front wheel)
         p.car.root.position.set(p.x + Math.sin(p.r) * rz * (1 - Math.cos(wa)), p.y + 0.06 - rz * Math.sin(wa), p.z + Math.cos(p.r) * rz * (1 - Math.cos(wa)));
         p.car.root.rotation.set(A[0], p.r + A[3], A[1], "YXZ");
-        animateCar(p.car, { speed: p.walk ? 8 : 0, steer: 0 }, dt); p.tag.position.set(p.x, p.y + 3.4 + (p.car.plane ? p.car.len * 0.15 : 0), p.z);
+        if (p.car.gearGrp) p.gearK = Math.max(0, Math.min(1, (p.gearK ?? 1) + (p.y - groundAt(p.x, p.z) > 15 ? -dt : dt) * 0.7)); // (a friend's plane folds its gear up once it's well off the ground)
+        animateCar(p.car, { speed: p.walk ? 8 : 0, steer: 0, gear: p.gearK ?? 1 }, dt); p.tag.position.set(p.x, p.y + 3.4 + (p.car.plane ? p.car.len * 0.15 : 0), p.z);
         if (p.stage >= 2) { if (p.stage === 4) p.wreckT = (p.wreckT || 0) + dt; burnFx(p.car, p.stage, dt, p.wreckT || 0); }
       }
       else { const g = myRoom ? p.y : Math.max(p.y, groundAt(p.x, p.z) - 0.2); p.model.root.position.set(p.x, g, p.z); p.model.root.rotation.y = p.r; p.model.pose(p.walk ? "walk" : "stand", time); p.tag.position.set(p.x, g + 2.5, p.z); }

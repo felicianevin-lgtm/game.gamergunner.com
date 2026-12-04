@@ -33,7 +33,7 @@ import { pushOut } from "./colliders.js";
 import * as H from "./hud.js";
 import * as IN from "./input.js";
 import { initMenus, UI } from "./menus.js";
-import { Extras, TRICKS } from "./extras.js";
+import { Extras, TRICKS, todOffset } from "./extras.js";
 import { GFX, Ultra, fixNormals } from "./gfx.js";
 import { isPlane, stepPlane, buildAirport, animateAirport, Airfield } from "./flight.js";
 import { initWreck, crashPts, stageOf, dress, burnFx, charModel, explode, updateBooms, deathScreen, deathTimer, hideDeath, DMG, STAGE_DMG } from "./wreck.js";
@@ -264,7 +264,7 @@ function enterCar(c) {
   if (c.airport && airfield && airfield.atHome(c)) {
     const nm = vehicleById(c.s.id).name;
     if (S.role === "robber" && !(mp && mp.copsOff)) { crime.setWanted(Math.min(5, S.wanted + 1)); H.toast("✈️ You STOLE the " + nm + "!", "+1 wanted star. Taxi to the runway, hold W to take off!", "warn", 4200); }
-    else H.toast("✈️ You took the " + nm + "!", "Taxi out to the runway and hold W to take off. W = climb, S = dive, A/D = turn.", "good", 4600);
+    else H.toast("✈️ You took the " + nm + "!", "Race down the runway with W, then hold W + S to lift off. S = pull up, W = nose down, A/D = roll, G = landing gear.", "good", 4600);
   }
   if (fishing && fishing.busy) fishing.cancel();
   G.me.car = c; G.me.p.root.visible = false; c.m.rider && (c.m.rider.root.visible = true);
@@ -345,7 +345,7 @@ function burnTick(dt) {
     else if ((c.s.dmg || 0) >= DMG.fire) { c.s.dmg += DMG.burn * dt; if (c.s.dmg >= 100) blowUp(c); }
     c.stage = stageOf(c.s.dmg || 0, c.wreck);
     // planes nobody is flying (you jumped out!) keep going... nose down, until they hit something
-    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { w: 0.4, s: 0, steer: 0, yaw: 0.3, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
+    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { w: 0.4, s: 0, steer: 0, yaw: 0.3, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); else if (c.b.rough) hurtCar(c, c.b.rough, false); }
     else if (c !== mine() && c.wreck && c.b.air) { const b = c.b; b.vy -= 24 * dt; b.y += b.vy * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.yaw += b.yawRate * dt; const g = groundAt(b.x, b.z); if (b.y <= g) { b.y = g; b.air = false; b.vy = 0; b.vx = b.vz = 0; } }
   }
 }
@@ -384,11 +384,21 @@ function chuteModel() {
   for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2, l = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.4, 3), new THREE.MeshBasicMaterial({ color: 0x333333 })); l.position.set(Math.cos(a) * 1.25, -1.2, Math.sin(a) * 1.25); l.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); g.add(l); }
   g.position.y = 4.6; g.visible = false; G.me.p.root.add(g); G.me.chute = g; return g;
 }
+// G in a plane: landing gear up / down. Not on the ground (it would drop on its belly), except to stand back up
+function planeGear(c) {
+  const b = c.b, down = (b.gear ?? 1) > 0.5;
+  if (down && !b.air) { SFX.nope(); H.toast("🛞 Not on the ground!", "Raise the landing gear once you're flying.", "warn", 1800); return; }
+  if (!down && !b.air && Math.abs(b.spd) > 3) { SFX.nope(); H.toast("🛞 Wait till you stop sliding", "", "warn", 1400); return; }
+  b.gear = down ? 0 : 1; SFX.click(); H.toast(down ? "🛞 Landing gear UP" : "🛞 Landing gear DOWN", down ? "Faster + quieter. Put it back down (G) before you land!" : b.air ? "Ready to land." : "Standing back up on the wheels.", down ? "" : "good", 1800);
+}
 // flying: engine sound, landing bumps, splashes + the hints
 function planeEffects(c, b, inp, dt) {
   const v = vehicleById(c.s.id), sp = Math.abs(b.spd || 0), top = Math.max(10, b.t.top);
   c.propK = (c.propK || 0) + ((c.wreck ? 0 : 0.35 + Math.abs(inp.thr) * 0.4 + Math.min(0.5, sp / top)) - (c.propK || 0)) * Math.min(1, dt * 3);
-  if (b.land > 2.5) { SFX.land(b.land); G.shake = Math.min(0.6, b.land / 12); fx.dust(b.x, b.y, b.z, 8); if (b.land > 5) H.toast("🛬 Bumpy landing!", "Come in slower and flatter next time.", "", 1800); else if (b.land < 4) H.toast("🛬 Nice landing!", "", "good", 1600); }
+  if (b.land > 2.5) { SFX.land(b.land); G.shake = Math.min(0.6, b.land / 12); fx.dust(b.x, b.y, b.z, 8); if (b.rough > 12) {} else if (b.land > 5) H.toast("🛬 Bumpy landing!", "Come in slower and flatter next time.", "", 1800); else if (b.land < 4) H.toast("🛬 Nice landing!", "", "good", 1600); }
+  if (b.belly) { H.toast("💥 Belly landing!", "The gear was up! Scraped, but you made it. Press G to put the wheels down.", "warn", 3200); }
+  if (b.rough > 12 && b.land) H.toast("💥 Hard landing!", "That shook the plane. Come in slower and flatter.", "warn", 2200);
+  if (b.scrape && Math.random() < 0.6) { fx.sparks(b.x + (Math.random() - 0.5) * 2, b.y + 0.2, b.z + (Math.random() - 0.5) * 2, 3); if (Math.random() < 0.2) SFX.crash(0.6); }
   if (b.splash) { b.splash = 0; fx.splash(b.x, WATER_Y, b.z, 40, 2); SFX.splash(); }
   if (!b.air && sp > 6 && b.surf !== SURF.ROAD && b.surf !== SURF.TOWN && Math.random() < 0.4) fx.dust(b.x, b.y, b.z, 1, 0xc8a878, 0.8);
   if (b.flood > 0.5) { G.hint = "💦 The plane is sinking! Get out!"; G.hintT = 0.3; }
@@ -396,6 +406,10 @@ function planeEffects(c, b, inp, dt) {
   if (c.wreck) G.planeHint = null;
   else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph, then hold W + S to lift off · A/D or ←/→ steer · S brake" : "✈️ Fast enough! Hold W + S to lift off!";
   else G.planeHint = "✈️ " + alt + " m up · S pull up · W nose down · A/D roll (level it yourself!) · ←/→ turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
+  const gearUp = (b.gear ?? 1) < 0.5;
+  if (G.planeHint) G.planeHint += gearUp ? " · 🛞 gear UP (G)" : b.air ? " · 🛞 gear down (G)" : "";
+  if (!b.air && gearUp && !c.wreck) G.planeHint = "🛞 On the belly! Press G to put the landing gear down";
+  if (b.air && gearUp && (b.alt || 0) < 45 && b.vy < -1 && !c.wreck) { G.hint = "⚠️ GEAR IS UP! Press G before you land!"; G.hintT = 0.3; }
   if (b.air && lift < 0.6 && !c.wreck) { G.hint = "⚠️ STALL! Too slow: push the nose down (W) to speed up!"; G.hintT = 0.3; }
   if (c.wreck) { engine(false); return; }
   const k = Math.min(1, sp / top);
@@ -1017,6 +1031,14 @@ export const GAME = {
   gfx() { return { level: quality, picked: S.gfx != null, list: GFX }; },
   setGfx(lv) { S.gfx = lv; save(); setGfx(lv); },
   dayMode() { S.dayMode = ((S.dayMode || 0) + 1) % 3; save(); return S.dayMode; },
+  // Dev menu: day + night for everybody in the lobby (or just you when you're playing alone). m: 0 cycle, 1 always day,
+  // 2 always night; tod: a time to jump to (null = keep the time)
+  devTime(m, tod) {
+    const L = mp && mp.on ? mp.lobbyTime() : null;
+    if (L) { mp.sendTime(m, tod == null ? L.o : todOffset(tod, L.now / 1000)); return "lobby"; }
+    S.dayMode = m; if (tod != null) S.tod = tod; save(); return "solo";
+  },
+  timeInfo() { const L = mp && mp.on ? mp.lobbyTime() : null; return { lobby: !!L, m: L ? L.m : S.dayMode || 0, text: extras.timeText() }; },
   radio() { audio(); IN.forceTap("KeyN"); },
   buyScrubber() { if (!spend(25)) { SFX.nope(); H.toast("Not enough money", "", "warn"); return false; } S.scrubber = true; SFX.cash(); H.bumpMoney(); save(); return true; },
   scrubFx(done) {
@@ -1139,7 +1161,7 @@ function tick(dt) {
     if (IN.pressed("KeyQ") && !G.race) { if (G.placing && A.Q) A.Q.fn(); else useItem(); }
     if (IN.pressed("KeyV")) toggleFP();
     if (IN.pressed("KeyX") && !G.race && !c) cycleItem();
-    if (IN.pressed("KeyG")) { if (c && c.police) { G.siren = !G.siren; SFX.click(); H.toast(G.siren ? "🚨 Siren ON" : "Siren off", "", "", 1200); } else if (c) SFX.nope(); }
+    if (IN.pressed("KeyG")) { if (c && isPlane(c) && !c.wreck) planeGear(c); else if (c && c.police) { G.siren = !G.siren; SFX.click(); H.toast(G.siren ? "🚨 Siren ON" : "Siren off", "", "", 1200); } else if (c) SFX.nope(); }
     if (IN.pressed("KeyH")) (c && ["hauler", "monster"].includes(c.s.id) ? SFX.hornBig : SFX.horn)();
     if (IN.pressed("KeyR")) resetVehicle();
     extras.keys(IN.pressed, c);
@@ -1188,6 +1210,7 @@ function tick(dt) {
     const b = c.b; let pts = crashPts(b.hit) + crashPts(b.bumpHit || 0) + (b.land > 22 && !isPlane(c) ? (b.land - 20) * 2 : 0); b.bumpHit = 0;
     if (b.flipped && !c.wasFlipped) pts += 6; c.wasFlipped = b.flipped;
     if (b.crash) { pts += b.crash > 11 ? 100 : b.crash * 3; if (b.crash > 11) G.shake = 1; else { SFX.crash(b.crash / 2); G.shake = 0.6; } }
+    if (b.rough) { pts += b.rough; SFX.crash(Math.min(8, b.rough / 6)); G.shake = Math.min(1, 0.3 + b.rough / 60); fx.sparks(b.x, b.y + 0.5, b.z, 12 + Math.round(b.rough / 2)); fx.dust(b.x, b.y, b.z, 10); } // (a plane's rough landing: damage, no boom)
     if (pts > 0) hurtCar(c, pts, b.crash > 11);
   }
   else if (!G.ride) { for (const o of G.CARS.values()) if (!o.on && !(o.b.t.boat && G.me.w.y > o.b.y + 0.3)) for (const k of carCircles(o.b)) bumpPair(G.me.w, 0.4, k, k.r, true); if (mp && mp.on) for (const k of mp.carCircles()) bumpPair(G.me.w, 0.4, k, k.r, true); }
@@ -1456,7 +1479,7 @@ const sunV = new THREE.Vector3();
 function draw(dt) {
   const c = mine();
   // models
-  for (const v of G.CARS.values()) if (!v.on) { placeModel(v.b); animateCar(v.m, { prop: v === c ? v.propK || 0 : v.b.air ? 1 : 0, speed: v === c ? speedOf(v.b) : 0, burn: v === c && v.b.burn, reverse: v.b.vf < 0, steer: v.b.steer, wheelDrop: v.b.wheelDrop, boost: v.b.boost, siren: v.police && G.siren && v === c, t: G.time }, dt); }
+  for (const v of G.CARS.values()) if (!v.on) { placeModel(v.b); animateCar(v.m, { prop: v === c ? v.propK || 0 : v.b.air ? 1 : 0, speed: v === c ? speedOf(v.b) : 0, burn: v === c && v.b.burn, reverse: v.b.vf < 0, steer: v.b.steer, gear: v.b.gearK ?? 1, wheelDrop: v.b.wheelDrop, boost: v.b.boost, siren: v.police && G.siren && v === c, t: G.time }, dt); }
   if (!c) {
     const w = G.me.w, p = G.me.p;
     p.root.position.set(w.x, w.y + (!G.ride && Math.abs(w.x) < 116 && Math.abs(w.z) < 106 ? 0.12 : 0), w.z); p.root.rotation.y = w.yaw;
@@ -1558,7 +1581,7 @@ async function boot() {
   fx = new FX(scene);
   initWreck(scene, fx); G.airport = buildAirport(scene); // (💥 wreck.js + ✈️ the airfield: flight.js)
   // tricks, winch, lights, mowing, heavy equipment, the clock + the radio (extras.js)
-  extras = new Extras(scene, { toast: H.toast, pay, bumpMoney: () => H.bumpMoney(), money, fx, S, save, low: !quality || IN.touch, inRace: () => !!G.race,
+  extras = new Extras(scene, { toast: H.toast, pay, bumpMoney: () => H.bumpMoney(), money, fx, S, save, low: !quality || IN.touch, inRace: () => !!G.race, lobbyTime: () => (mp && mp.on ? mp.lobbyTime() : null),
     radioText: (t) => { const el = $("radioTxt"); if (el) { el.textContent = t; el.classList.toggle("hidden", !t); } } });
   extras.dark = sky.update(S.tod ?? 0.33);
   setGfx(quality);

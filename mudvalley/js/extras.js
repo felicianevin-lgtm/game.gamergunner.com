@@ -22,6 +22,11 @@ export const TRICKS = {
   Digit5: { name: "FRONT FLIP", dur: 1.25, cash: 200 },
 };
 export const DAY_SEC = 1080; // one whole day = 18 minutes of play (nights go by faster)
+// the shared lobby clock: seconds -> time of day (0 = midnight, 0.5 = noon), with nights 2.2x faster like the solo clock
+const P_NIGHT = 0.42 * DAY_SEC / 2.2, P_DAY = 0.58 * DAY_SEC, P_ALL = P_NIGHT + P_DAY;
+export function cycleTod(t) { const x = ((t % P_ALL) + P_ALL) % P_ALL; return x < P_NIGHT ? (0.8 + 0.42 * x / P_NIGHT) % 1 : 0.22 + 0.58 * (x - P_NIGHT) / P_DAY; }
+// the offset (seconds) that makes cycleTod(now + offset) = tod
+export function todOffset(tod, now) { const x = tod >= 0.22 && tod <= 0.8 ? P_NIGHT + (tod - 0.22) / 0.58 * P_DAY : ((tod - 0.8 + 1) % 1) / 0.42 * P_NIGHT; return Math.round(((x - now % P_ALL) % P_ALL + P_ALL) % P_ALL); }
 const ease = (p) => p * p * (3 - 2 * p);
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -46,6 +51,9 @@ export class Extras {
   // ---------------------------------------------------------------- the clock
   clock(dt) {
     const S = this.api.S; if (S.tod == null) S.tod = 0.33;
+    // in a lobby everybody shares one clock (the server's time + the Dev menu's setting), so day + night match for everyone
+    const L = this.api.lobbyTime && this.api.lobbyTime();
+    if (L) { S.tod = L.m === 1 ? 0.46 : L.m === 2 ? 0.0 : cycleTod(L.now / 1000 + L.o); return S.tod; }
     if ((S.dayMode || 0) === 1) S.tod = 0.46; else if (S.dayMode === 2) S.tod = 0.0;
     else { const night = S.tod < 0.22 || S.tod > 0.8; S.tod = (S.tod + (dt / DAY_SEC) * (night ? 2.2 : 1)) % 1; }
     return S.tod;

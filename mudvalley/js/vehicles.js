@@ -563,6 +563,8 @@ export function animateCar(C, st, dt) {
     w.pivot.position.y = w.r + (st.wheelDrop ? st.wheelDrop[C.wheels.indexOf(w)] || 0 : 0);
   }
   if (C.forks) for (const f of C.forks) f.rotation.y = -(st.steer || 0) * 0.45;
+  // a plane's landing gear folding up (st.gear: 1 = down, 0 = up)
+  if (C.gearGrp) { const k = st.gear ?? 1, up = (1 - k) * C.bellyDrop, show = k > 0.12; C.gearGrp.position.y = up; C.gearGrp.visible = show; for (const w of C.wheels) { w.pivot.position.y += up; w.pivot.visible = show; } }
   // a plane's propeller: st.prop = how fast it spins (0..1; friends' planes spin when they move). Fast = a see-through blur
   if (C.fans) { const k = st.prop ?? (st.speed > 0.5 ? 1 : 0); for (const f of C.fans) f.rotation.z += (0.15 + k) * 30 * dt; } // (jet engine fans)
   if (C.prop) { const k = st.prop ?? (st.speed > 0.5 ? 1 : 0); C.prop.rotation.z += k * 55 * dt; C.prop.userData.blur.material.opacity = Math.max(0, k - 0.45) * 0.45; for (const b of C.prop.children) if (b !== C.prop.userData.blur) b.visible = k < 0.85 || Math.random() < 0.3; }
@@ -1622,13 +1624,22 @@ function realPlane(C, P) {
     bx(C.body, 0.22, 0.6, e.len * 1.1, e.x, e.y + r + 0.2, z0 - L * 0.45, M.white); // the pylon up to the wing
   }
   C.anim = [...(C.anim || []), ...C.fans];
-  // nose gear (2 wheels) + the two main gear legs (2 wheels each)
+  // nose gear (2 wheels) + the two main gear legs (2 wheels each). They fold up into the belly (G, gearUp)
+  const n0 = C.body.children.length;
   tube(C.body, V3(0, g.nose.y + 0.3, g.nose.z), V3(0, 0.5, g.nose.z), 0.13, M.frame);
   wheel(C, 0.3, g.nose.z, 0.5, 0.32, true); wheel(C, -0.3, g.nose.z, 0.5, 0.32, true);
   for (const s of [-1, 1]) {
     const x = s * g.main.x; tube(C.body, V3(x, g.main.y + 0.3, g.main.z), V3(x, 0.6, g.main.z), 0.2, M.frame); bx(C.body, 0.3, 0.2, 2.1, x, 0.62, g.main.z, M.frame);
     wheel(C, x, g.main.z + 0.75, 0.6, 0.5, false); wheel(C, x, g.main.z - 0.75, 0.6, 0.5, false);
   }
+  const low = Math.min(g.main.y, g.nose.y, ...(H.engines || []).map((e) => e.y - e.r * 1.05));
+  gearUp(C, n0, Math.max(0.3, Math.min(2.5, low - 0.05)));
+}
+// the landing gear legs (everything added to the body since n0) go in one group that folds up into the plane;
+// drop = how far the plane sinks onto its belly with the gear up (animateCar: st.gear 1 = down, 0 = up)
+function gearUp(C, n0, drop) {
+  const g = new THREE.Group(), parts = C.body.children.slice(n0); C.body.add(g); for (const o of parts) g.add(o);
+  C.gearGrp = g; C.bellyDrop = drop; C.anim = [...(C.anim || []), g];
 }
 BUILD.jumbo = (C) => { if (XBIKE.jumbo) realPlane(C, XBIKE.jumbo); else BUILD.bushplane(C); };
 // Puddle Jumper Bush Plane: a yellow high-wing plane with a roomy cabin, wing struts and big fat tundra tires
@@ -1647,9 +1658,11 @@ BUILD.bushplane = (C) => {
   for (const s of [-1, 1]) { tube(b, V3(s * 0.55, 1.0, 0.55), V3(s * 2.7, 2.18, 0.7), 0.04, M.dark); tube(b, V3(s * 0.55, 1.0, 0.2), V3(s * 2.7, 2.18, -0.05), 0.04, M.dark); } // wing struts
   wings(C, { span: 1.55, x0: 0.08, root: 1.0, tip: 0.75, thick: 0.08, sweep: 0.08, up: 0, y: 1.6, z: -3.0 }, P);
   fin(C, 0, 1.55, -3.1, 1.15, 1.15, 0.7, 0.3, P);
-  // fat tires on a spring gear, + a nose wheel
+  // fat tires on a spring gear, + a nose wheel (they fold up too)
+  const n0 = b.children.length;
   tube(b, V3(0, 0.95, 2.4), V3(0, 0.3, 2.45), 0.05, M.frame);
   for (const s of [-1, 1]) { tube(b, V3(s * 0.4, 0.88, 1.05), V3(s * 1.12, 0.45, 1.0), 0.05, M.frame); tube(b, V3(s * 0.4, 0.88, 0.45), V3(s * 1.12, 0.45, 1.0), 0.05, M.frame); }
+  gearUp(C, n0, 0.68);
   bx(b, 0.08, 0.06, 0.12, 5.38, 2.25, 0.4, M.tail); bx(b, 0.08, 0.06, 0.12, -5.38, 2.25, 0.4, new THREE.MeshBasicMaterial({ color: 0x2aff6a }));
   wheel(C, 0, 2.45, 0.27, 0.15, true); wheel(C, 1.15, 1.0, 0.44, 0.3, false); wheel(C, -1.15, 1.0, 0.44, 0.3, false);
 };
