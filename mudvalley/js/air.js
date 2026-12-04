@@ -5,7 +5,7 @@
 //    (you hear a beep) and zap you = busted. Run, jump in a car, or knock them over with your gun.
 //  - 🚁 The police helicopter: a spotlight that follows you (while it's on you, the cops always know where you are)
 //    and a gunner that sprays the ground from above. A red ring shows up first: get out of the ring!
-// Getting hit by a blast never "kills" you: in a car it slams your ride around, on foot you see stars for a second.
+// A blast damages your ride (enough hits and it catches fire, then BOOM: wreck.js). On foot, a direct hit kills you.
 // The drones and the helicopter can be shot down (they come back later). Everything leaves when the stars go below 5.
 import * as THREE from "/create/vendor/three.module.js";
 import { groundAt, hAt } from "./terrain.js";
@@ -391,8 +391,9 @@ export class SkyForce {
     const me = this.api.me(), dx = me.x - x, dz = me.z - z, l = Math.hypot(dx, dz) || 1, nx = dx / l, nz = dz / l;
     if (me.inCar && me.body) {
       const b = me.body; b.vx = b.vx * 0.35 + nx * 7 * k; b.vz = b.vz * 0.35 + nz * 7 * k; b.vy = Math.max(b.vy || 0, 5.5 * k); b.air = true; b.yawRate = (b.yawRate || 0) + rnd(-2.5, 2.5) * k;
-      this.api.shake(0.7); this.api.fx.sparks(b.x, b.y + 1, b.z, 16);
-      if ((this.toastT || 0) < this.t) { this.toastT = this.t + 3; this.api.toast(msg, "Your ride got knocked around! Keep moving!", "warn", 2000); }
+      this.api.shake(0.7); this.api.fx.sparks(b.x, b.y + 1, b.z, 16); this.api.hurtMyCar(30 * k); // (blasts wreck your ride: wreck.js)
+      if ((this.toastT || 0) < this.t) { this.toastT = this.t + 3; this.api.toast(msg, "Your ride is taking damage! Keep moving!", "warn", 2000); }
+    } else if (k >= 0.8) { this.api.die(msg); return; // on foot a direct hit is deadly
     } else {
       const w = me.walker; if (w && w.vx !== undefined) { w.vx = nx * 8 * k; w.vz = nz * 8 * k; w.vy = 6 * k; w.air = true; }
       cr.knockOut("cop", true);

@@ -47,7 +47,15 @@ export const FLATS = [
   // the new houses
   { x: 246, z: -138, hx: 16, hz: 26, y: null, b: 12 }, { x: 210, z: 58, hx: 14, hz: 14, y: null, b: 12 }, { x: -428, z: 138, hx: 18, hz: 16, y: null, b: 12 },
   { x: 474, z: 84, hx: 18, hz: 16, y: null, b: 12 }, { x: 234, z: 342, hx: 34, hz: 24, y: null, b: 14 }, { x: -318, z: -200, hx: 34, hz: 24, y: null, b: 14 },
+  { x: -340, z: -636, hx: 300, hz: 62, y: null, b: 30 }, // Mud Valley Airfield (the runway + apron, flight.js)
 ];
+// ✈️ Mud Valley Airfield (north-west of the valley, up the airport road from the Valley Loop): a long east-west
+// runway, a concrete apron with planes you can steal, a hangar and a control tower (flight.js builds it)
+export const AIRPORT = {
+  x: -340, z: -630,
+  runway: { x0: -610, x1: -70, z0: -684, z1: -638 }, // (540 m long, 46 m wide: room for a jumbo jet)
+  apron: { x0: -440, x1: -180, z0: -638, z1: -594 },
+};
 
 // ---------------------------------------------------------------- roads (paved) and trails (dirt)
 // each has control points; they get smoothed into nice curves
@@ -117,6 +125,7 @@ export const ROADS = [
   ...SPOKES.map((s, i) => ({ pts: s, w: 11, name: "spoke" + i })),
   { pts: [[1282, -220], [1420, -120], [1500, 60], [1560, 260]], w: 9, name: "desertrd" }, // into the Red Rock Desert
   { pts: [[-330, -184], [-352, -181], [-385, -179], [-415, -182], [-433, -186]], w: 7, name: "peakdrive" }, // the Mega Mansion's driveway, out to the Valley Loop
+  { pts: [[-168, -418], [-172, -470], [-184, -530], [-194, -572], [-198, -598]], w: 9, name: "airport" }, // up to the airfield
 ];
 export const TRAILS = [
   { pts: spiral, w: 7, name: "mountain" },
@@ -265,6 +274,7 @@ export const PLACES = {
   single: { name: "Big Woods Single Track", x: -900, z: -128, icon: "🌲", color: "#5ad87a", r: 6 },
   drift: { name: "Valley Drift Park", x: 240, z: 662, icon: "💨", color: "#ff5ad8", r: 7 },
   goat: { name: "Goat Trail (4x4)", x: -360, z: 64, icon: "🐐", color: "#b0b0b0" },
+  airport: { name: "Mud Valley Airfield", x: -300, z: -625, icon: "✈️", color: "#6ad0ff" },
   // pawn shops all around the map (sell the stuff in your backpack: npcs.js)
   pawn0: { name: "Pawn Shop (North of Town)", x: -31, z: -106, icon: "💰", color: "#d0a030" },
   pawn1: { name: "Pawn Shop (South Road)", x: 96, z: 396, icon: "💰", color: "#d0a030" },

@@ -1,12 +1,12 @@
-// MUD VALLEY RP: robbers and cops! (guns with bullet tracers, but nobody gets hurt for real: anyone who gets hit is just
-// "knocked out" for a bit, seeing stars. Nobody gets hurt.)
+// MUD VALLEY RP: robbers and cops! (guns with bullet tracers. Cops + computer robbers who get hit are "knocked out" for a
+// bit, seeing stars. A lobby friend's shot on foot kills you, shots at your ride damage it: main.js die + wreck.js)
 //  - Robber career: buy gear at the Tool Barn, rob registers / ATMs / the jewelry store / the bank vault (hold E),
 //    get a wanted level (1-5 stars), lose the cops, then stash your loot at the hideout to turn it into money.
 //    Busted = jail (wait it out, or try a jail break).
 //  - Cop career: sign up at the Police Station, get a uniform + a police cruiser, answer radio calls,
 //    stop the getaway car (spike strips, bumping it, stun blaster, taser), cuff the robber (hold E) and book them at the station.
 //  - In a lobby (mp.js), cop players and robber players can splat / tase each other: a wanted robber who gets zapped
-//    by a cop player is busted; anyone else just sees stars for a moment.
+//    by a cop player is busted; anyone else on foot dies (wakes up at the hospital), a taser only stuns.
 //  - Robbing inside (hold-ups, splatting the teller, the vault door) is in heist.js. Civilians + backpacks: npcs.js.
 //  - Traffic cops: 2 police cars patrol the roads near you. Speed past one (over 50 mph on a road) and they pull you
 //    over: stop and you get a ticket ($150). Drive off and you're wanted!
@@ -213,6 +213,7 @@ export class Crime {
     else { me.x += nx * pen; me.z += nz * pen; }
     const rv = ((me.vx || 0) - b.vx) * nx + ((me.vz || 0) - b.vz) * nz;
     if (rv < 0) { const j = rv * 0.7; if (me.vx !== undefined) { me.vx -= nx * j; me.vz -= nz * j; } b.vx += nx * j; b.vz += nz * j; }
+    if (mv && rv < 0) me.bumpHit = Math.max(me.bumpHit || 0, -rv); // (main.js turns a hard hit into crash damage)
     return -rv;
   }
 
@@ -267,14 +268,20 @@ export class Crime {
     if (this.jail || this.ko || this.api.indoors()) return;
     const ok = (p.role === "cop" && S.role === "robber") || (p.role === "robber" && S.role === "cop"); if (!ok) return;
     const me = this.api.me(); if (Math.hypot((p.x ?? 1e9) - me.x, (p.z ?? 1e9) - me.z) > 90) return; // (they have to be near you)
-    if (me.inCar && k === 1) { // in a car it takes 3 splats
-      this.carHits = (this.carHits || 0) + 1; this.carHitT = 12; if (me.body) { me.body.vx *= 0.5; me.body.vz *= 0.5; } SFX.ricochet(); this.api.shake(0.35);
-      if (this.carHits < 3) { this.api.toast("BANG!", p.n + " is shooting your ride! (" + (3 - this.carHits) + " more and you’re out)", "warn", 1800); return; }
+    if (me.inCar && k === 1) { // in a car: every shot damages your ride (enough of them and it catches fire... then BOOM)
+      if (me.body) { me.body.vx *= 0.6; me.body.vz *= 0.6; } SFX.ricochet(); this.api.shake(0.35); this.api.hurtMyCar(24);
+      this.api.toast("BANG!", p.n + " is shooting your ride! It’s taking damage!", "warn", 1800); return;
     }
-    this.carHits = 0;
     if (k === 1 && !me.inCar) this.bleed(me.x, me.y + 1.2, me.z);
     if (p.role === "cop" && S.wanted > 0) this.knockOut("cop", false, p.n); // (then busted!)
-    else this.knockOut("player", true, p.n);
+    else if (k === 2 || me.inCar) this.knockOut("player", true, p.n); // (a taser only stuns you)
+    else this.api.die("🔫 " + p.n + " got you!");
+  }
+  // you died (main.js): the cops forget you, and your loot is gone. Returns how much loot you lost.
+  died() {
+    const lost = S.loot; S.loot = 0; this.ko = null; this.carHits = 0;
+    this.setWanted(0); for (const c of this.cops.slice()) this.removeCop(c); this.air.clear(); this.pull = null;
+    save(); return lost;
   }
   bust() {
     if (this.jail) return;
@@ -733,7 +740,7 @@ export class Crime {
         this.patrolDrive(c, dt, 21);
         if ((c.stuckCount || 0) > 4) { this.removePatrol(c); continue; }
         // speeding past a cop?
-        const lim = !off && !this.pull && this.ticketCool <= 0 && me.inCar && d < 70 ? speedLimitAt(me.x, me.z) : 0;
+        const lim = !off && !this.pull && this.ticketCool <= 0 && me.inCar && !(me.car && me.car.m.plane) && d < 70 ? speedLimitAt(me.x, me.z) : 0;
         if (lim && this.api.onRoad() && me.speed * 2.237 > lim + 3 && sees({ x: b.x, y: b.y, z: b.z }, me)) {
           c.mode = "pull"; b.t.top = 40; this.pull = { c, t: 0, stopT: 0 }; SFX.radio(); SFX.alarm();
           this.api.toast("🚨 PULL OVER!", "You were going " + Math.round(me.speed * 2.237) + " mph in a " + lim + " zone. Stop your car and wait, or you’ll be WANTED!", "warn", 5000);

@@ -75,6 +75,10 @@ export const VEHICLES = [
   { id: "cruiser", name: "Police Cruiser", price: 0, police: true, top: 40, acc: 13, grip: 8.5, turn: 2.1, off: { dirt: 0.7, grass: 0.62, mud: 0.45 }, size: 2, tow: 0, color: 0xf4f4f4, engine: 95, crawl: 0.45, desc: "A sturdy police car with a light bar and a siren (G)." },
   { id: "interceptor", name: "Police Interceptor", price: 15000, police: true, top: 52, acc: 17, grip: 9, turn: 2.2, off: { dirt: 0.6, grass: 0.5, mud: 0.35 }, size: 2, tow: 0, color: 0x1a2a5a, engine: 115, crawl: 0.35, desc: "The super fast police car. Unlocks at Sergeant rank (or buy it at the station)." },
   { id: "hyper", name: "Thunder GT", price: 45000, top: 62, acc: 21, grip: 10, turn: 2.1, off: { dirt: 0.33, grass: 0.28, mud: 0.15 }, size: 2, tow: 0, color: 0x1a1a22, engine: 125, crawl: 0.2, desc: "The fastest car in Mud Valley. Glowing lights, giant wing. Road only!" },
+  // ✈️ airplanes: they sit at the Mud Valley Airfield (flight.js) and you can steal them. Never at the dealership.
+  // top/acc: air speed (m/s). takeoff = how fast you need to go to lift off, stall = too slow and the nose drops
+  { id: "jumbo", name: "Sky Whale Jumbo Jet", price: 0, plane: true, jet: true, top: 82, acc: 8, grip: 8, turn: 0.6, takeoff: 40, stall: 30, off: { dirt: 0.4, grass: 0.45, mud: 0.1 }, size: 9, tow: 0, color: 0xd0302a, engine: 55, crawl: 0.1, desc: "A GIANT four-engine jumbo jet. Needs the whole runway to take off, and makes the biggest boom in the valley." },
+  { id: "bushplane", name: "Puddle Jumper Bush Plane", price: 0, plane: true, top: 44, acc: 9, grip: 8, turn: 0.95, takeoff: 16, stall: 11, off: { dirt: 0.8, grass: 0.85, mud: 0.4 }, size: 9, tow: 0, color: 0xffc21a, engine: 85, crawl: 0.2, desc: "A slow, friendly high-wing plane with big fat tires. Takes off in no time, lands almost anywhere." },
 ];
 export const vehicleById = (id) => VEHICLES.find((v) => v.id === id) || VEHICLES[0];
 
@@ -268,7 +272,7 @@ let BIKE = null;
 const XBIKE = {};
 export async function loadBikeModel() {
   if (BIKE) return BIKE;
-  await Promise.all([["b125", "bike125.bin"], ["b250", "bike250.bin"], ["varg", "varg.bin"], ["hellcat", "hellcat.bin"], ["ram1500", "ram1500.bin"], ["hatch89", "hatch89.bin"]].map(([k, f]) => loadPacked(f).then((b) => { XBIKE[k] = b; }).catch((e) => console.warn("bike model " + f + " didn't load", e))));
+  await Promise.all([["b125", "bike125.bin"], ["b250", "bike250.bin"], ["varg", "varg.bin"], ["hellcat", "hellcat.bin"], ["ram1500", "ram1500.bin"], ["hatch89", "hatch89.bin"], ["jumbo", "jumbojet.bin"]].map(([k, f]) => loadPacked(f).then((b) => { XBIKE[k] = b; }).catch((e) => console.warn("bike model " + f + " didn't load", e))));
   try { BIKE = await loadPacked("dirtbike.bin"); } catch (e) { console.warn("dirt bike model didn't load, using the simple bike", e); }
   return BIKE;
 }
@@ -507,11 +511,15 @@ function glowTex() {
   r.addColorStop(0, "rgba(255,255,255,0.9)"); r.addColorStop(0.5, "rgba(255,255,255,0.4)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   return (GT = new THREE.CanvasTexture(c));
 }
-const MUD = new THREE.Color(0x5a3d24), TMUD = new THREE.Color(0x4e3520), tmp = new THREE.Color();
+const MUD = new THREE.Color(0x5a3d24), TMUD = new THREE.Color(0x4e3520), SCUFF = new THREE.Color(0x6a6662), tmp = new THREE.Color();
+export function glassMat() { mats(); return M.glass; } // (wreck.js: a burnt wreck has no windows)
 // paint, rims, tires, lift, engine parts, neon (call again after customizing)
 export function applyLook(C, car) {
+  if (C.burnt) return; // (a burnt wreck stays burnt: wreck.js)
   C.paint.color.set(car.paint).lerp(MUD, Math.min(0.75, car.dirt || 0));
   C.paint2.color.set(car.paint).multiplyScalar(0.7).lerp(MUD, Math.min(0.75, car.dirt || 0));
+  // crash damage (wreck.js) scuffs the paint: duller + a bit grayer the more it's been banged up
+  const dm = Math.min(1, (car.dmg || 0) / 100); C.paint.color.lerp(SCUFF, dm * 0.3); C.paint2.color.lerp(SCUFF, dm * 0.3); C.paint.shininess = 70 * (1 - dm * 0.8);
   C.rimMat.color.set((RIMS.find((r) => r.id === car.rims) || RIMS[0]).c).lerp(TMUD, Math.min(0.55, (car.tmud || 0) * 0.5));
   const tk = car.tires === "mud" ? 1.12 : car.tires === "allterrain" ? 1.05 : 1;
   const real = C.wheels[0] && C.wheels[0].model; // (the real bike already has knobby tires)
@@ -546,6 +554,8 @@ export function animateCar(C, st, dt) {
     w.pivot.position.y = w.r + (st.wheelDrop ? st.wheelDrop[C.wheels.indexOf(w)] || 0 : 0);
   }
   if (C.forks) for (const f of C.forks) f.rotation.y = -(st.steer || 0) * 0.45;
+  // a plane's propeller: st.prop = how fast it spins (0..1; friends' planes spin when they move). Fast = a see-through blur
+  if (C.prop) { const k = st.prop ?? (st.speed > 0.5 ? 1 : 0); C.prop.rotation.z += k * 55 * dt; C.prop.userData.blur.material.opacity = Math.max(0, k - 0.45) * 0.45; for (const b of C.prop.children) if (b !== C.prop.userData.blur) b.visible = k < 0.85 || Math.random() < 0.3; }
   // the police light bar: red, blue, red, blue...
   if (C.lights) { const on = st.siren, ph = Math.floor((st.t || performance.now() / 1000) * 7) % 2; C.lights[0].material.color.setHex(on && ph ? 0xff2a2a : 0x6a1a1a); C.lights[1].material.color.setHex(on && !ph ? 0x2a6aff : 0x1a2a6a); }
   const fl = C.engineLv >= 4 && st.boost > 0.6;
@@ -1543,6 +1553,83 @@ BUILD.hd2500 = (C) => {
   for (const [x, z, f] of [[0.9, 2.1, 1], [-0.9, 2.1, 1], [0.9, -2.7, 0], [-0.9, -2.7, 0]]) wheel(C, x, z, 0.5, 0.38, f);
 };
 BEDS.hd2500 = { y: 0.86, z: -2.75, front: -1.6, back: -3.9 };
+// ================================================================ ✈️ airplanes (flight.js flies them)
+// a smooth round fuselage: a lathe spun around the z axis. prof = [[z, radius], ...] from the tail to the nose
+// (sx squeezes it sideways, sy squashes it up/down, seg = how round)
+function fuselage(C, prof, y, mat, sx = 0.88, sy = 1, seg = 18) {
+  const g = new THREE.LatheGeometry(prof.map(([z, r]) => new THREE.Vector2(Math.max(0.002, r), z)), seg);
+  g.rotateX(Math.PI / 2); g.scale(sx, sy, 1); g.translate(0, y, 0);
+  const m = new THREE.Mesh(g, mat); C.body.add(m); return m;
+}
+// a wing (both sides): span = one side's length, from x0 out. root/tip = how deep (front to back) it is at the
+// body / at the tip, sweep = how far back the tip sits, up = how much the tip rises (dihedral)
+function wings(C, o, mat) {
+  for (const s of [-1, 1]) {
+    const g = new THREE.BoxGeometry(o.span, o.thick, o.root, 6, 1, 1), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) / o.span + 0.5, c = o.root + (o.tip - o.root) * u;
+      p.setZ(i, (p.getZ(i) / o.root) * c - (o.sweep || 0) * u); p.setY(i, p.getY(i) * (1 - 0.35 * u) + (o.up || 0) * u);
+      p.setX(i, s * (o.x0 + u * o.span));
+    }
+    if (s < 0) g.index.array.reverse(); // (mirrored: flip the triangles so they face out)
+    g.computeVertexNormals(); g.translate(0, o.y, o.z);
+    C.body.add(new THREE.Mesh(g, mat));
+  }
+}
+// the tail fin, leaning back
+function fin(C, x, y0, z, h, root, tip, lean, mat) {
+  const g = new THREE.BoxGeometry(0.07, h, root, 1, 4, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const u = p.getY(i) / h + 0.5; p.setZ(i, (p.getZ(i) / root) * (root + (tip - root) * u) - lean * u); }
+  g.computeVertexNormals(); g.translate(x, y0 + h / 2, z); const m = new THREE.Mesh(g, mat); C.body.add(m); return m;
+}
+// the spinning propeller (C.prop: animateCar spins it)
+function propeller(C, y, z, len, mat) {
+  const p = new THREE.Group(); p.position.set(0, y, z); C.body.add(p);
+  for (const s of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.13, len, 0.035), mat || M.dark); b.position.y = s * len / 2; b.rotation.y = s * 0.25; p.add(b); }
+  const blur = new THREE.Mesh(new THREE.CircleGeometry(len, 24), new THREE.MeshBasicMaterial({ color: 0xcfd6de, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  blur.position.z = 0.02; p.add(blur); p.userData.blur = blur;
+  C.prop = p; C.anim = [...(C.anim || []), p];
+  return p;
+}
+// Sky Whale Jumbo Jet: a giant 4-engine airliner (models/jumbojet.bin, made from GamerGunner's airplane model: the red
+// stripes take your paint color). The model flies with its wheels up, so the game adds the landing gear.
+function realPlane(C, P) {
+  const H = P.hdr, mat = { paint: C.paint, white: M.white, gray: M.frame, dark: M.dark };
+  for (const p of P.body) C.body.add(new THREE.Mesh(toCreasedNormals(p.geo, 0.6), mat[p.mat] || M.white));
+  C.len = H.len; C.wid = H.wid; C.span = H.span; C.hood = null; C.hitch.set(0, 0, -60); C.plane = true;
+  const g = H.gear; C.seat.set(0.5, g.nose.y + 1.6, g.nose.z + 2.5);
+  // nose gear (2 wheels) + the two main gear legs (2 wheels each)
+  tube(C.body, V3(0, g.nose.y + 0.3, g.nose.z), V3(0, 0.5, g.nose.z), 0.13, M.frame);
+  wheel(C, 0.3, g.nose.z, 0.5, 0.32, true); wheel(C, -0.3, g.nose.z, 0.5, 0.32, true);
+  for (const s of [-1, 1]) {
+    const x = s * g.main.x; tube(C.body, V3(x, g.main.y + 0.3, g.main.z), V3(x, 0.6, g.main.z), 0.2, M.frame); bx(C.body, 0.3, 0.2, 2.1, x, 0.62, g.main.z, M.frame);
+    wheel(C, x, g.main.z + 0.75, 0.6, 0.5, false); wheel(C, x, g.main.z - 0.75, 0.6, 0.5, false);
+  }
+}
+BUILD.jumbo = (C) => { if (XBIKE.jumbo) realPlane(C, XBIKE.jumbo); else BUILD.bushplane(C); };
+// Puddle Jumper Bush Plane: a yellow high-wing plane with a roomy cabin, wing struts and big fat tundra tires
+BUILD.bushplane = (C) => {
+  const b = C.body, P = C.paint, Y = 1.4;
+  C.len = 7.0; C.wid = 1.8; C.seat.set(0, 1.05, 0.35); C.hitch.set(0, 0, -20); C.hood = null; C.plane = true;
+  fuselage(C, [[-3.5, 0.08], [-3.2, 0.15], [-2.2, 0.36], [-0.8, 0.6], [0.4, 0.66], [1.6, 0.62], [2.6, 0.5], [3.05, 0.34], [3.12, 0.02]], Y, P, 0.82, 1.05, 8);
+  for (const s of [-1, 1]) { bx(b, 0.03, 0.08, 4.6, s * 0.5, 1.25, -0.5, M.dark); bx(b, 0.03, 0.05, 1.4, s * 0.47, 1.1, 1.9, M.dark, -0.1); } // black stripes
+  cy(b, 0.17, 0.3, 0, Y, 3.25, M.chrome, 12, Math.PI / 2, 0, 0.03); // spinner
+  propeller(C, Y, 3.2, 1.15);
+  // cabin: windshield, side windows, a roof the wing sits on
+  bx(b, 0.95, 0.5, 0.06, 0, 1.95, 1.2, M.glass, -0.45);
+  for (const s of [-1, 1]) { bx(b, 0.03, 0.42, 1.5, s * 0.55, 1.75, 0.35, M.glass); bx(b, 0.03, 0.4, 0.06, s * 0.555, 1.75, -0.42, P); }
+  bx(b, 1.0, 0.25, 1.8, 0, 2.05, 0.3, P);
+  wings(C, { span: 5.1, x0: 0.25, root: 1.6, tip: 1.45, thick: 0.16, sweep: 0, up: 0.1, y: 2.25, z: 0.35 }, P);
+  for (const s of [-1, 1]) { tube(b, V3(s * 0.55, 1.0, 0.55), V3(s * 2.7, 2.18, 0.7), 0.04, M.dark); tube(b, V3(s * 0.55, 1.0, 0.2), V3(s * 2.7, 2.18, -0.05), 0.04, M.dark); } // wing struts
+  wings(C, { span: 1.55, x0: 0.08, root: 1.0, tip: 0.75, thick: 0.08, sweep: 0.08, up: 0, y: 1.6, z: -3.0 }, P);
+  fin(C, 0, 1.55, -3.1, 1.15, 1.15, 0.7, 0.3, P);
+  // fat tires on a spring gear, + a nose wheel
+  tube(b, V3(0, 0.95, 2.4), V3(0, 0.3, 2.45), 0.05, M.frame);
+  for (const s of [-1, 1]) { tube(b, V3(s * 0.4, 0.88, 1.05), V3(s * 1.12, 0.45, 1.0), 0.05, M.frame); tube(b, V3(s * 0.4, 0.88, 0.45), V3(s * 1.12, 0.45, 1.0), 0.05, M.frame); }
+  bx(b, 0.08, 0.06, 0.12, 5.38, 2.25, 0.4, M.tail); bx(b, 0.08, 0.06, 0.12, -5.38, 2.25, 0.4, new THREE.MeshBasicMaterial({ color: 0x2aff6a }));
+  wheel(C, 0, 2.45, 0.27, 0.15, true); wheel(C, 1.15, 1.0, 0.44, 0.3, false); wheel(C, -1.15, 1.0, 0.44, 0.3, false);
+};
+
 BUILD.lawntractor = (C) => mower(C, false, true);
 BUILD.cruiser = (C) => police(C, false);
 BUILD.interceptor = (C) => police(C, true);

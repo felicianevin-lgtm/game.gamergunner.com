@@ -35,6 +35,8 @@ import * as IN from "./input.js";
 import { initMenus, UI } from "./menus.js";
 import { Extras, TRICKS } from "./extras.js";
 import { GFX, Ultra, fixNormals } from "./gfx.js";
+import { isPlane, stepPlane, buildAirport, animateAirport, Airfield } from "./flight.js";
+import { initWreck, crashPts, stageOf, dress, burnFx, charModel, explode, updateBooms, deathScreen, deathTimer, hideDeath, DMG, STAGE_DMG } from "./wreck.js";
 
 const $ = (id) => document.getElementById(id);
 const Q = new URLSearchParams(location.search);
@@ -81,7 +83,7 @@ const G = {
   // fast travel to your home (from the phone)
   goHome(h) { if (crime.noTeleport()) return; const yaw = h.yaw + Math.PI, f = freeSpot(h.garage.x, h.garage.z, yaw, mine() ? mine().m.len : 2); teleportMe(f.x, f.z, yaw); SFX.phone(); H.toast("Home sweet home!", h.name, "good"); },
 };
-let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras;
+let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras, airfield;
 const cam = { yaw: Math.PI, pitch: 0.3, zoom: 1, x: 0, y: 5, z: 0, tx: 0, ty: 0, tz: 0, snap: true };
 
 // ---------------------------------------------------------------- your vehicles + trailers in the world
@@ -257,14 +259,20 @@ function roleChanged(r) {
   applyItem();
 }
 function enterCar(c) {
-  if (c.on) return;
+  if (c.on || c.wreck || c.hidden) return;
+  // ✈️ stealing a plane off the airfield apron
+  if (c.airport && airfield && airfield.atHome(c)) {
+    const nm = vehicleById(c.s.id).name;
+    if (S.role === "robber" && !(mp && mp.copsOff)) { crime.setWanted(Math.min(5, S.wanted + 1)); H.toast("✈️ You STOLE the " + nm + "!", "+1 wanted star. Taxi to the runway, hold W to take off!", "warn", 4200); }
+    else H.toast("✈️ You took the " + nm + "!", "Taxi out to the runway and hold W to take off. W = climb, S = dive, A/D = turn.", "good", 4600);
+  }
   if (fishing && fishing.busy) fishing.cancel();
   G.me.car = c; G.me.p.root.visible = false; c.m.rider && (c.m.rider.root.visible = true);
   const v = vehicleById(c.s.id);
   // gas dirt bikes: kickstart it! (stand up on the pegs and stomp the kick lever, the 2nd or 3rd kick fires it up)
   if (v.bike && !v.electric && !["sport300", "super1000"].includes(v.id) && !G.race) { G.kick = { c, t: 0, n: Math.random() < 0.35 ? 3 : 2, done: 0 }; cam.yaw = c.b.yaw; SFX.door(); }
   else { G.kick = null; cam.yaw = c.b.yaw; SFX.door(); if (!v.electric) setTimeout(() => SFX.start(), 120); }
-  S.driving = c.s.uid;
+  S.driving = c.airport ? null : c.s.uid;
 }
 function exitCar() {
   const c = mine(); if (!c) return;
@@ -274,6 +282,7 @@ function exitCar() {
   if (isBoat(c) && !b.beached) { px = b.x + Math.sin(b.yaw) * 1.7; pz = b.z + Math.cos(b.yaw) * 1.7; b.vx = b.vz = 0; b.yawRate = 0; } // (stand up on the front casting deck)
   const w = G.me.w; w.x = px; w.z = pz; w.vx = w.vz = 0; w.yaw = b.yaw;
   G.me.car = null; w.y = groundAt(px, pz); w.air = false; G.me.car = c;
+  if (isPlane(c) && b.air && b.y - groundAt(b.x, b.z) > 6) { w.x = b.x - Math.sin(b.yaw) * 3; w.z = b.z - Math.cos(b.yaw) * 3; w.y = b.y - 2.5; w.vy = 0; w.air = true; w.vx = b.vx * 0.3; w.vz = b.vz * 0.3; G.chute = { t: 0 }; chuteModel().visible = true; H.toast("🪂 Parachute open!", "Steer with W A S D. Your plane is going down without you...", "", 3500); }
   G.me.car = null; G.me.p.root.visible = true; if (c.m.rider) c.m.rider.root.visible = false;
   b.vx *= 0.3; b.vz *= 0.3; if (c.police) G.siren = false;
   SFX.door(); engine(false);
@@ -286,6 +295,110 @@ function teleportMe(x, z, yaw) {
   if (c) { const b = c.b; b.x = x; b.z = z; b.yaw = yaw; b.vx = b.vz = b.vy = 0; b.yawRate = 0; b.flipped = false; b.pitch = b.roll = 0; b.y = groundAt(x, z); b.air = false; placeModel(b); const t = myTrailer(); if (t) { t.x = x - Math.sin(yaw) * (t.T.len + 3); t.z = z - Math.cos(yaw) * (t.T.len + 3); t.yaw = yaw; stepTrailer(t, DT); } }
   else { const w = G.me.w; w.x = x; w.z = z; w.y = groundAt(x, z); w.vx = w.vz = 0; w.yaw = yaw; }
   cam.yaw = yaw; cam.snap = true;
+}
+
+// ---------------------------------------------------------------- 💥 crash damage, fire, explosions + dying (wreck.js)
+// a fresh model for a ride (after a repair or a tow: the dents are baked into the old one)
+function rebuildModel(c) {
+  scene.remove(c.m.root); const m = buildCar(c.s); scene.add(m.root); c.m = m; c.b.model = m; c.bedHost = null;
+  if (m.rider) m.rider.root.visible = c === mine(); if (c.s.dmg) dress(m, c.s.dmg); placeModel(c.b);
+}
+// a ride takes damage (pts: 0..100). boom = blow up right now (a plane slamming into the ground)
+function hurtCar(c, pts, boom) {
+  if (!c || c.wreck || c.on || !(pts > 0) || (G.race && c === mine())) return;
+  const s = c.s, was = s.dmg || 0; s.dmg = Math.min(100, was + pts);
+  dress(c.m, s.dmg); applyLook(c.m, s);
+  if (c === mine() && !boom && s.dmg < 100) {
+    if (was < DMG.smoke && s.dmg >= DMG.smoke) H.toast("💨 Your ride is smoking!", "It’s badly banged up. Get it fixed at Mud & Chrome before it catches fire!", "warn", 3600);
+    if (was < DMG.fire && s.dmg >= DMG.fire && s.dmg < 100) { H.toast("🔥 YOUR RIDE IS ON FIRE!", "GET OUT NOW (F) and run! It’s going to blow!", "warn", 4200); SFX.alarm(); }
+  }
+  if (boom || s.dmg >= 100) blowUp(c);
+}
+function blowUp(c) {
+  if (c.wreck) return;
+  const b = c.b, v = vehicleById(c.s.id), big = v.jet ? 2.6 : v.plane ? 1.5 : 1;
+  c.s.dmg = 100; c.wreck = { t: 0 }; c.fireT = 0;
+  explode(b.x, b.y, b.z, big); charModel(c.m);
+  if (!v.plane && !v.boat) { b.vy = 6; b.air = true; b.airT = 0; b.vx *= 0.3; b.vz *= 0.3; b.yawRate = (Math.random() - 0.5) * 3; }
+  const me = mapPos(), d = Math.hypot(me.x - b.x, me.z - b.z);
+  G.shake = Math.max(G.shake, d < 40 * big ? 1 : d < 120 ? 0.4 : 0);
+  if (c === mine()) die("💥 Your " + v.name + " blew up with you inside!");
+  else if (!mine() && !inside() && !G.ride && d < DMG.blast * big && Math.abs(G.me.w.y - b.y) < 6) die("💥 You were standing too close to the explosion!");
+  else if (!mine() && !inside() && d < DMG.shove * big) { const w = G.me.w, k = 1 - d / (DMG.shove * big); w.vx = (w.x - b.x) / (d || 1) * 12 * k; w.vz = (w.z - b.z) / (d || 1) * 12 * k; w.vy = 6 * k; w.air = true; }
+  // the blast damages every ride close by (chain reactions!)
+  for (const o of [...G.CARS.values()]) { if (o === c || o.on || o.wreck) continue; const e = Math.hypot(o.b.x - b.x, o.b.z - b.z); if (e < 10 * big) hurtCar(o, 18 + 50 * (1 - e / (10 * big))); }
+  if (c.airport) { c.airport.awayT = 0; }
+}
+// a friend's ride blew up near you (mp.js): same blast, but nothing of yours is in it
+function friendBoom(x, y, z, big) {
+  explode(x, y, z, big);
+  const me = mapPos(), d = Math.hypot(me.x - x, me.z - z); G.shake = Math.max(G.shake, d < 40 * big ? 1 : 0.3);
+  if (!mine() && !inside() && !G.ride && d < DMG.blast * big && Math.abs(G.me.w.y - y) < 6) die("💥 You were standing too close to the explosion!");
+  for (const o of [...G.CARS.values()]) { if (o.on || o.wreck) continue; const e = Math.hypot(o.b.x - x, o.b.z - z); if (e < 10 * big) hurtCar(o, 18 + 50 * (1 - e / (10 * big))); }
+}
+// every step: rides on fire burn hotter until they blow, wrecks get towed away after a while
+function burnTick(dt) {
+  for (const c of [...G.CARS.values()]) {
+    if (c.on) continue;
+    if (c.wreck) { c.wreck.t += dt; if (c.wreck.t > DMG.wreckT && c !== mine() && !c.airport) towWreck(c); }
+    else if ((c.s.dmg || 0) >= DMG.fire) { c.s.dmg += DMG.burn * dt; if (c.s.dmg >= 100) blowUp(c); }
+    c.stage = stageOf(c.s.dmg || 0, c.wreck);
+    // planes nobody is flying (you jumped out!) keep going... nose down, until they hit something
+    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { thr: -0.4, steer: 0.25, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
+    else if (c !== mine() && c.wreck && c.b.air) { const b = c.b; b.vy -= 24 * dt; b.y += b.vy * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.yaw += b.yawRate * dt; const g = groundAt(b.x, b.z); if (b.y <= g) { b.y = g; b.air = false; b.vy = 0; b.vx = b.vz = 0; } }
+  }
+}
+// the burnt wreck gets towed: your own rides come back fixed (Mud & Chrome, a fee), the police car to the station
+function towWreck(c) {
+  for (const t of G.TRS.values()) if (t.hitched === c.b) { t.hitched = null; t.s.hitched = null; }
+  c.wreck = null; c.s.dmg = 0;
+  const b = c.b; Object.assign(b, { vx: 0, vz: 0, vy: 0, yawRate: 0, flipped: false, pitch: 0, roll: 0, air: false, spd: 0 });
+  if (isBoat(c)) { const f = boatSpot(); b.x = f.x; b.z = f.z; b.yaw = MARINA.boat.yaw; }
+  else if (c.police) { const f = freeSpot(420, -333, Math.PI / 2, c.m.len); b.x = f.x; b.z = f.z; b.yaw = Math.PI / 2; }
+  else { const f = freeSpot(PLACES.customs.x + 10, PLACES.customs.z + 6, -Math.PI / 2, c.m.len); b.x = f.x; b.z = f.z; b.yaw = -Math.PI / 2; }
+  rebuildModel(c); settle(b);
+  if (c.s.uid >= 0) { const fee = Math.min(250, S.money); if (fee > 0) { spend(fee); H.bumpMoney(); } H.toast("🚚 Your " + vehicleById(c.s.id).name + " got towed", "Mud & Chrome fixed it up" + (fee ? " (tow + repair: " + money(fee) + ")" : "") + ". It’s parked by the shop.", "", 5000); save(); }
+}
+// 💀 you died: the screen goes dark red for a few seconds, then you wake up at the hospital
+const DEAD_T = 5;
+function die(why) {
+  if (G.dead || crime.jail) return;
+  G.dead = { t: 0, why }; G.hold = null; G.chute = null; if (G.me.chute) G.me.chute.visible = false;
+  if (fishing.busy) fishing.cancel(); if (G.ride) endRide(false);
+  deathScreen(why, DEAD_T); SFX.lose(); S.stats.deaths = (S.stats.deaths || 0) + 1;
+}
+function respawn() {
+  if (mine()) exitCar();
+  const lost = crime.died();
+  const h = PLACES.hospital; teleportMe(h.x, h.z + 13, 0);
+  G.me.w.air = false; G.me.w.vy = 0; G.dead = null; hideDeath();
+  const bill = Math.min(100, S.money); if (bill > 0) { spend(bill); H.bumpMoney(); }
+  H.toast("🏥 You woke up at the Hospital", (bill ? "Hospital bill: " + money(bill) + ". " : "") + (lost ? "Your " + money(lost) + " loot is gone." : "Be more careful out there!"), "warn", 5000); save();
+}
+// 🪂 jump out of a plane up in the sky and a parachute pops open
+function chuteModel() {
+  if (G.me.chute) return G.me.chute;
+  const g = new THREE.Group(), cols = [0xff4a3a, 0xffffff, 0x3a8aff, 0xffd23a];
+  for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(3, 4, 6, (i / 8) * Math.PI * 2, Math.PI / 4, 0, Math.PI / 2.6), new THREE.MeshLambertMaterial({ color: cols[i % 4], side: THREE.DoubleSide })); m.scale.y = 0.55; g.add(m); }
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2, l = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 3.4, 3), new THREE.MeshBasicMaterial({ color: 0x333333 })); l.position.set(Math.cos(a) * 1.25, -1.2, Math.sin(a) * 1.25); l.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); g.add(l); }
+  g.position.y = 4.6; g.visible = false; G.me.p.root.add(g); G.me.chute = g; return g;
+}
+// flying: engine sound, landing bumps, splashes + the hints
+function planeEffects(c, b, inp, dt) {
+  const v = vehicleById(c.s.id), sp = Math.abs(b.spd || 0), top = Math.max(10, b.t.top);
+  c.propK = (c.propK || 0) + ((c.wreck ? 0 : 0.35 + Math.abs(inp.thr) * 0.4 + Math.min(0.5, sp / top)) - (c.propK || 0)) * Math.min(1, dt * 3);
+  if (b.land > 2.5) { SFX.land(b.land); G.shake = Math.min(0.6, b.land / 12); fx.dust(b.x, b.y, b.z, 8); if (b.land > 5) H.toast("🛬 Bumpy landing!", "Come in slower and flatter next time.", "", 1800); else if (b.land < 4) H.toast("🛬 Nice landing!", "", "good", 1600); }
+  if (b.splash) { b.splash = 0; fx.splash(b.x, WATER_Y, b.z, 40, 2); SFX.splash(); }
+  if (!b.air && sp > 6 && b.surf !== SURF.ROAD && b.surf !== SURF.TOWN && Math.random() < 0.4) fx.dust(b.x, b.y, b.z, 1, 0xc8a878, 0.8);
+  if (b.flood > 0.5) { G.hint = "💦 The plane is sinking! Get out!"; G.hintT = 0.3; }
+  const alt = Math.max(0, Math.round(b.alt || 0)), lift = (sp - v.stall * 0.75) / (v.stall * 0.5);
+  if (c.wreck) G.planeHint = null;
+  else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph to take off · A/D steer · S brake" : "✈️ Keep holding W to pull up!";
+  else G.planeHint = "✈️ " + alt + " m up · W climb · S dive · A/D turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
+  if (b.air && lift < 0.6 && !c.wreck) { G.hint = "⚠️ STALL! Too slow: let go of W and dive (S) to speed up!"; G.hintT = 0.3; }
+  if (c.wreck) { engine(false); return; }
+  const k = Math.min(1, sp / top);
+  engine(true, 0.18 + k * 0.55 + Math.abs(inp.thr) * 0.15 + (inp.hand ? -0.1 : 0.1), 0.6 + Math.abs(inp.thr) * 0.4, b.t.engine, 0, 0);
 }
 
 // ---------------------------------------------------------------- Valley Marketplace
@@ -417,7 +530,7 @@ function actions() {
   const c = mine(), me = c ? c.b : G.me.w;
   // jail + knocked out: not much you can do
   if (crime.jail) { out.E = { text: "Jail break! Press E when the needle is in the green", fn: () => crime.jailTry() }; return out; }
-  if (crime.ko) return out;
+  if (crime.ko || G.dead) return out;
   if (G.placing) { // (choosing where your camp thing goes)
     const P = G.placing;
     out.E = { text: "Put the " + campItem(P.id).name + " here", fn: placeCamp }; out.Q = { text: "Turn it ↻", fn: () => { P.turn += Math.PI / 4; SFX.click(); } }; out.F = { text: "Cancel", fn: () => stopPlacing(true) };
@@ -435,8 +548,10 @@ function actions() {
   if (c) out.F = { text: "Get out", fn: exitCar };
   else {
     let best = null, bd = 1e9;
-    for (const v of G.CARS.values()) { if (v.on) continue; const d = Math.hypot(v.b.x - me.x, v.b.z - me.z) - v.m.len / 2; if (d < 2.2 && d < bd) { bd = d; best = v; } }
-    if (best) out.F = { text: "Drive " + vehicleById(best.s.id).name, fn: () => enterCar(best) };
+    for (const v of G.CARS.values()) { if (v.on || v.hidden || (v.b.air && isPlane(v))) continue; const d = Math.hypot(v.b.x - me.x, v.b.z - me.z) - v.m.len / 2; if (d < 2.2 && d < bd) { bd = d; best = v; } }
+    if (best && best.wreck) out.F = { text: "🔥 Burnt wreck (a tow truck is coming for it)", warn: true, fn: () => SFX.nope() };
+    else if (best && best.b.flipped) out.F = { text: "It’s flipped over! Push it back on its wheels first (hold E)", warn: true, fn: () => SFX.nope() };
+    else if (best) out.F = { text: (best.airport && airfield.atHome(best) ? "✈️ Steal the " : isPlane(best) ? "✈️ Fly the " : "Drive ") + vehicleById(best.s.id).name, fn: () => enterCar(best) };
     else if (mp && mp.on && !inside()) { const fr = mp.rideNear(me.x, me.z); if (fr) out.F = { text: "Hop in with " + fr.n + " 🚗", fn: () => startRide(fr) }; }
   }
   // T: hitch / unhitch trailers (and tow-job cars)
@@ -497,6 +612,16 @@ function actions() {
       if (!tr.loaded.length) { out.E = { text: "Close the trailer door", fn: () => trailerDoor(tr, false) }; break; }
     }
     if (tr.loaded.length) { const last = tr.loaded[tr.loaded.length - 1]; out.E = { text: "Unload " + vehicleById(G.CARS.get(last.uid).s.id).name, fn: () => unloadCar(tr) }; break; }
+  }
+  // E (hold): push a flipped ride back over onto its wheels
+  if (!c && !out.E) for (const v of G.CARS.values()) {
+    if (v.on || !v.b.flipped || v.wreck || v.hidden || isBoat(v)) continue;
+    if (Math.hypot(v.b.x - me.x, v.b.z - me.z) - v.m.len / 2 > 2.6) continue;
+    const nm = vehicleById(v.s.id).name, heavy = vehicleById(v.s.id).size >= 2;
+    out.E = { id: "push_" + v.s.uid, text: "Hold E: Push the " + nm + " back over 💪", hold: heavy ? 2.6 : 1.4,
+      start: () => {}, tick: (k) => { G.push = { v, k, t: 0.15 }; if (Math.random() < 0.05) SFX.winch(); },
+      done: () => { G.push = null; unflip(v.b); v.b.y = groundAt(v.b.x, v.b.z) + 0.4; SFX.flip(); fx.dust(v.b.x, v.b.y, v.b.z, 8); H.toast("💪 Back on its wheels!", "", "good", 1600); } };
+    break;
   }
   // E: open a SkyDrop delivery box
   if (!c && !out.E && drops) { const bx = drops.near(me.x, me.z); if (bx) out.E = { text: "📦 Open your SkyDrop box", fn: () => openDrop(bx) }; }
@@ -895,6 +1020,13 @@ export const GAME = {
     const c = mine(); if (!c) return; SFX.wash(); for (let i = 0; i < 3; i++) fx.splash(c.b.x + (Math.random() - 0.5) * 2.5, c.b.y + 1.4, c.b.z + (Math.random() - 0.5) * 3, 6);
     if (done) { fx.confetti(c.b.x, c.b.y + 2.5, c.b.z, 40); H.toast("✨ Rust gone!", "Your " + vehicleById(c.s.id).name + " is shiny now.", "good"); }
   },
+  // 🔧 fix the dents, scratches + smoke (Mud & Chrome → Repair)
+  repairCost() { const c = mine(); return c ? Math.round((c.s.dmg || 0) * 6) : 0; },
+  repair() {
+    const c = mine(); if (!c || !(c.s.dmg > 0)) return false; const cost = GAME.repairCost();
+    if (!spend(cost)) { SFX.nope(); H.toast("Not enough money", "Fixing it costs " + money(cost) + ".", "warn"); return false; }
+    c.s.dmg = 0; rebuildModel(c); SFX.cash(); H.bumpMoney(); fx.confetti(c.b.x, c.b.y + 2.5, c.b.z, 40); H.toast("🔧 Good as new!", "No more dents or scratches.", "good"); save(); return true;
+  },
   custom(kind, val, cost) {
     const c = mine(); if (!c) return false;
     if (cost && !spend(cost)) { SFX.nope(); H.toast("Not enough money", "", "warn"); return false; }
@@ -984,8 +1116,10 @@ function tick(dt) {
   const blocked = G.mode === "side" || G.mode === "modal" || G.mode === "map";
   const c = mine();
   const raceLock = G.race && G.race.state === "count";
+  if (G.dead) { G.actions = {}; G.dead.t += dt; deathTimer(DEAD_T - G.dead.t); if (G.dead.t >= DEAD_T) respawn(); }
+  if (G.push && (G.push.t -= dt) <= 0) { if (G.push.v.b.flipped) G.push.v.b.roll = 1.55; G.push = null; }
   // keys that work anytime you're playing
-  if (!blocked) {
+  if (!blocked && !G.dead) {
     const A = actions(); G.actions = A;
     if (IN.pressed("KeyF") && A.F && !G.race && !crime.jail && !crime.ko) A.F.fn();
     // E: tap, or hold for things like robbing + cuffing
@@ -1009,23 +1143,30 @@ function tick(dt) {
   } else IN.pressed("KeyN");
   // driving
   if (c) {
-    const inp = blocked || raceLock ? { thr: 0, steer: 0, hand: true } : IN.drive();
+    const inp = blocked || raceLock || G.dead ? { thr: 0, steer: 0, hand: true } : IN.drive();
+    if (c.wreck && isPlane(c)) { inp.thr = -1; inp.steer = 0.4; inp.hand = false; } // (a burning plane spirals down)
     inp.wheelie = G.wheelieTap; G.wheelieTap = false;
     if (G.kick && G.kick.c === c) { inp.thr = 0; inp.wheelie = false; kickTick(c, dt); } else if (G.kick) G.kick = null;
     if (G.mode === "side" && G.panel === "customs") { c.b.vx = c.b.vz = 0; c.b.x += (36 - c.b.x) * 0.2; c.b.z += (-40 - c.b.z) * 0.2; c.b.yaw += dt * 0.35; } // (spinning on the turntable)
-    const b = stepCar(c.b, inp, dt);
-    carEffects(c, b, inp, dt);
+    const plane = isPlane(c), b = plane ? stepPlane(c.b, inp, dt) : stepCar(c.b, inp, dt);
+    if (plane) planeEffects(c, b, inp, dt); else if (!c.wreck) carEffects(c, b, inp, dt); else engine(false);
     extras.tick(dt, c);
   } else {
     extras.tick(dt, null);
     const w = IN.walk(); const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    const frozen = blocked || G.lockWalk || !!crime.ko || !!G.ride || (fishing.busy && fishing.state !== "wait");
+    const frozen = blocked || G.lockWalk || !!crime.ko || !!G.dead || !!G.ride || (fishing.busy && fishing.state !== "wait");
     if (fishing.state === "wait" && Math.hypot(w.x, w.y) > 0.3) fishing.cancel(); // (walking away reels the line in)
     const mx = frozen ? 0 : -fz * w.x + fx * w.y, mz = frozen ? 0 : fx * w.x + fz * w.y;
     const jump = !frozen && !fishing.busy && IN.pressed("Space");
     if (jump) SFX.jump();
     if (inside()) interiors.step(G.me.w, G.lockWalk ? 0 : mx, G.lockWalk ? 0 : mz, w.run, jump && !G.lockWalk, dt);
-    else if (!G.lockWalk) stepWalker(G.me.w, mx, mz, w.run, jump, dt);
+    else if (!G.lockWalk) {
+      const W0 = G.me.w, fall = W0.air ? W0.vy : 0;
+      if (G.chute) W0.vy = Math.max(W0.vy, -5);
+      stepWalker(W0, mx, mz, w.run, jump && !G.chute, dt);
+      if (G.chute) { if (!W0.air) { G.chute = null; G.me.chute.visible = false; SFX.land(1); H.toast("🪂 Touchdown!", "", "good", 1500); } }
+      else if (!W0.air && fall < -26 && waterDepth(W0.x, W0.z) < 0.6) die("💀 SPLAT! That was a long way down.");
+    }
   }
   if (G.ride) { // (riding along: you go wherever your friend's ride goes)
     const p = mp && mp.on ? mp.players.get(G.ride) : null;
@@ -1035,8 +1176,15 @@ function tick(dt) {
   if (G.placing && (c || inside())) stopPlacing();
   // bumping into other vehicles / trailers
   const me = c ? c.b : G.me.w;
-  if (c) carVsStuff(c.b);
+  if (c) {
+    carVsStuff(c.b);
+    const b = c.b; let pts = crashPts(b.hit) + crashPts(b.bumpHit || 0) + (b.land > 22 && !isPlane(c) ? (b.land - 20) * 2 : 0); b.bumpHit = 0;
+    if (b.flipped && !c.wasFlipped) pts += 6; c.wasFlipped = b.flipped;
+    if (b.crash) { pts += b.crash > 11 ? 100 : b.crash * 3; if (b.crash > 11) G.shake = 1; else { SFX.crash(b.crash / 2); G.shake = 0.6; } }
+    if (pts > 0) hurtCar(c, pts, b.crash > 11);
+  }
   else if (!G.ride) { for (const o of G.CARS.values()) if (!o.on && !(o.b.t.boat && G.me.w.y > o.b.y + 0.3)) for (const k of carCircles(o.b)) bumpPair(G.me.w, 0.4, k, k.r, true); if (mp && mp.on) for (const k of mp.carCircles()) bumpPair(G.me.w, 0.4, k, k.r, true); }
+  burnTick(dt);
   for (const t of G.TRS.values()) { stepTrailer(t, dt); stepDoor(t, dt); }
   stepGarageDoors(dt);
   driveInTrailers();
@@ -1051,6 +1199,7 @@ function tick(dt) {
   fishing.update(dt, !blocked && IN.isHeld("KeyQ"));
   G.mktT = (G.mktT || 0) + dt; if (G.mktT >= 1) { marketTick(G.mktT); G.mktT = 0; }
   mp.update(dt);
+  airfield.update(dt);
   if (G.aimT > 0) G.aimT -= dt;
   G.rescueT -= dt; if (G.rescueT <= 0 && !inside()) { G.rescueT = 0.5; rescue(); }
   if (G.waypoint && !inside() && Math.hypot(G.waypoint.x - me.x, G.waypoint.z - me.z) < 14) { G.waypoint = null; setBeacon(gpsBeacon, null); H.toast("You made it!", "", "good"); SFX.check(); }
@@ -1101,12 +1250,12 @@ function carVsStuff(b) {
       const dx = a.x - k.x, dz = a.z - k.z, d = Math.hypot(dx, dz), m = a.r + k.r;
       if (d >= m || d < 1e-4 || Math.abs(b.y - o.b.y) > 2.5) continue;
       const nx = dx / d, nz = dz / d, pen = m - d; b.x += nx * pen; b.z += nz * pen;
-      const vn = b.vx * nx + b.vz * nz; if (vn < 0) { b.vx -= nx * vn * 1.3; b.vz -= nz * vn * 1.3; b.hit = Math.max(b.hit, -vn); }
+      const vn = b.vx * nx + b.vz * nz; if (vn < 0) { b.vx -= nx * vn * 1.3; b.vz -= nz * vn * 1.3; b.hit = Math.max(b.hit, -vn); if (-vn > 7) hurtCar(o, crashPts(-vn)); }
     }
   }
   const me = mine();
   for (const t of G.TRS.values()) {
-    if (t.hitched === b) continue;
+    if (t.hitched === b || Math.abs((t.y ?? b.y) - b.y) > 3) continue; // (flying over it)
     if (me && me.b === b && (canDriveIn(t, me) || onDeckZone(t, me))) continue; // (lined up behind it / up on it: let the ride drive up the ramp)
     const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw), half = t.T.id === "flatbed" ? 4.5 : t.T.id === "gooseneck" ? 5.2 : t.T.enclosed ? 3.2 : t.T.rv ? 3.4 : 1.8;
     for (const a of carCircles(b)) for (const s of t.T.rv ? [-3.4, -1.7, 0, 1.7, 3.4] : [-half, 0, half]) {
@@ -1129,7 +1278,7 @@ function carEffects(c, b, inp, dt) {
     H.toast(b.airT > 2 ? "MEGA AIR!" : "BIG AIR!", b.airT.toFixed(1) + " seconds in the air! +" + money(cash), "cash", 2200); SFX.air();
   }
   wasAir = b.air;
-  if (b.flipped) { G.hint = "Oops, you flipped! Press R to flip back"; G.hintT = 0.3; }
+  if (b.flipped) { G.hint = G.race ? "Oops, you flipped! Press R to flip back" : "🙃 You flipped! Get out (F), then hold E next to it to push it back over"; G.hintT = 0.3; }
   if (b.heat > 1) { G.hint = "🌡️ OVERHEATING! The radiator is full of mud. Get out of the mud to cool off (a radiator relocation kit fixes it)"; G.hintT = 0.3; if (Math.random() < 0.4) fx.smoke(b.x + Math.sin(b.yaw) * c.m.len * 0.4, b.y + 1.0, b.z + Math.cos(b.yaw) * c.m.len * 0.4, 1); }
   else if (b.heat > 0.7) { G.hint = "🌡️ Engine getting hot in the mud..."; G.hintT = 0.3; }
   // roll coal: stomp the gas and black smoke pours out of the stacks (more at higher levels, a huge cloud when you floor it from slow)
@@ -1199,7 +1348,7 @@ function resetVehicle() {
   const c = mine();
   if (G.race && c && G.race.state === "go") { const p = G.race.resetPos(); teleportMe(p.x, p.z, p.yaw); SFX.flip(); return; }
   if (c && isBoat(c) && c.b.beached) { const f = boatSpot(); teleportMe(f.x, f.z, MARINA.boat.yaw); c.b.y = WATER_Y - 0.3; H.toast("🚤 Back to the marina", "", "", 1800); SFX.flip(); return; }
-  if (c) { unflip(c.b); SFX.flip(); }
+  if (c && c.b.flipped) { SFX.nope(); H.toast("🙃 No magic flips!", "Get out (F), walk up to it and hold E to push it back on its wheels.", "warn", 3200); }
 }
 function raceTick(dt) {
   const r = G.race, p = mine() ? mine().b : G.me.w;
@@ -1261,7 +1410,8 @@ function updateCamera(dt) {
     cam.pitch += ((tw ? 0.4 : 0.28) - cam.pitch) * Math.min(1, dt * 0.8);
   }
   if (inside()) dist = 3.6 * Math.min(1.2, cam.zoom);
-  let tx = t.x, ty = t.y + (c ? 1.2 + (c.m.liftY || 0) : 1.4), tz = t.z;
+  if (c && c.m.plane) { dist *= c.m.len > 20 ? 0.85 : 1.15; if (!dragging && G.mode !== "side") { cam.yaw += wrap(c.b.yaw - cam.yaw) * Math.min(1, dt * 2.2); cam.pitch += ((c.b.air ? 0.22 : 0.3) - cam.pitch) * Math.min(1, dt * 1.5); } }
+  let tx = t.x, ty = t.y + (c ? 1.2 + (c.m.liftY || 0) + (c.m.plane ? c.m.len * 0.08 : 0) : 1.4), tz = t.z;
   let px = tx - Math.sin(cam.yaw) * Math.cos(cam.pitch) * dist, pz = tz - Math.cos(cam.yaw) * Math.cos(cam.pitch) * dist, py = ty + Math.sin(cam.pitch) * dist + (inside() ? 0.5 : 1.2);
   if (inside() && G.mode !== "side") { [px, py, pz] = interiors.clampCam(px, py, pz); }
   else if (!inside()) { const md = mudDepthAt(px, pz); if (md > 0) py = Math.max(py, groundAt(px, pz) + md + 0.5); } // (never under the mud)
@@ -1297,12 +1447,14 @@ const sunV = new THREE.Vector3();
 function draw(dt) {
   const c = mine();
   // models
-  for (const v of G.CARS.values()) if (!v.on) { placeModel(v.b); animateCar(v.m, { speed: v === c ? speedOf(v.b) : 0, burn: v === c && v.b.burn, reverse: v.b.vf < 0, steer: v.b.steer, wheelDrop: v.b.wheelDrop, boost: v.b.boost, siren: v.police && G.siren && v === c, t: G.time }, dt); }
+  for (const v of G.CARS.values()) if (!v.on) { placeModel(v.b); animateCar(v.m, { prop: v === c ? v.propK || 0 : v.b.air ? 1 : 0, speed: v === c ? speedOf(v.b) : 0, burn: v === c && v.b.burn, reverse: v.b.vf < 0, steer: v.b.steer, wheelDrop: v.b.wheelDrop, boost: v.b.boost, siren: v.police && G.siren && v === c, t: G.time }, dt); }
   if (!c) {
     const w = G.me.w, p = G.me.p;
     p.root.position.set(w.x, w.y + (!G.ride && Math.abs(w.x) < 116 && Math.abs(w.z) < 106 ? 0.12 : 0), w.z); p.root.rotation.y = w.yaw;
     if (G.ride) { p.root.scale.setScalar(0.85); p.pose("sit", G.time); }
-    else if (crime.ko) p.pose("ko", G.time);
+    else if (crime.ko || G.dead) p.pose("ko", G.time);
+    else if (G.push) { p.pose("aim", G.time); const v = G.push.v; w.yaw = Math.atan2(v.b.x - w.x, v.b.z - w.z); v.b.roll = 1.55 - G.push.k * 0.7 + Math.sin(G.time * 14) * 0.05; }
+    else if (G.chute) p.pose("cheer", G.time);
     else if (fishing.busy) { /* (fishing.draw does the pose) */ }
     else if (G.aimT > 0) p.pose("aim", G.time);
     else p.pose(w.air ? "jump" : w.moving > 7 ? "run" : w.moving > 0.5 ? "walk" : "stand", w.t, Math.min(1, w.moving / 4));
@@ -1314,6 +1466,8 @@ function draw(dt) {
     p.pose("kick", G.time, Math.min(K.n - 0.001, K.t / KICK) % 1);
   } else if (c && G.me.p.root.visible && !G.kick) { G.me.p.root.visible = false; G.me.p.root.scale.setScalar(1); }
   { const fp = fpOn(); if (!c) { G.me.p.root.visible = !fp; G.me.p.root.scale.setScalar(G.ride ? 0.85 : 1); } else if (c.m.rider) c.m.rider.root.visible = !fp && !(G.kick && G.kick.c === c); for (const v of G.CARS.values()) { if (v.m.cockpit) v.m.cockpit.visible = fp && v === c; if (v.m.scoop) v.m.scoop.visible = v.m.engineLv >= 2 && !(fp && v === c); } } // (first person: the inside of your cab shows, and the hood scoop / blower don't float in front of you) // (first person: you don't see your own head)
+  for (const v of G.CARS.values()) if (!v.on && v.stage >= 2) burnFx(v.m, v.stage, dt, v.wreck ? v.wreck.t : 0);
+  updateBooms(dt); animateAirport(G.airport, G.time);
   crime.draw(dt, G.time); traffic.draw(dt, G.time); fishing.draw(dt, G.time); mp.draw(dt, G.time); camp.draw(G.time); if (inside()) { interiors.draw(G.time, G.me.w); heist.draw(G.time); } npcs.draw(G.time);
   if (G.robMarks) { const show = S.role === "robber" && !G.race; for (const m of G.robMarks) { m.g.visible = show; if (show) { m.icon.position.y = 2.6 + Math.sin(G.time * 2 + m.x) * 0.2; m.ring.material.opacity = crime.t < m.spot.readyAt ? 0.15 : 0.6 + Math.sin(G.time * 4) * 0.25; } } }
   if (passenger) passenger.pose("wave", G.time);
@@ -1356,6 +1510,8 @@ function hudTick(dt) {
   if (G.mode === "play" || G.mode === "race") {
     const A = G.actions || {};
     if (G.hintT > 0 && G.hint) list.push({ key: "", text: G.hint, warn: true });
+    if (c && isPlane(c) && G.planeHint) list.push({ key: "", text: G.planeHint });
+    if (c && !G.race && !G.dead && !c.wreck && (c.s.dmg || 0) >= 5) { const d = Math.round(c.s.dmg), n = Math.round(d / 10); list.push({ key: "", text: (d >= DMG.fire ? "🔥 ON FIRE! GET OUT (F)! " : d >= DMG.smoke ? "💨 Damage " : "🔧 Damage ") + "█".repeat(n) + "░".repeat(10 - n) + " " + d + "%", warn: d >= DMG.smoke, hot: d >= DMG.fire }); }
     if (!G.race) {
       if (A.E) list.push({ key: "E", text: A.E.text, warn: A.E.warn, bar: A.E.hold && G.hold && G.hold.id === A.E.id ? G.hold.t / A.E.hold : A.E.hold ? 0 : undefined });
       if (A.F) list.push({ key: "F", text: A.F.text }); if (A.T) list.push({ key: "T", text: A.T.text, warn: A.T.warn });
@@ -1391,6 +1547,7 @@ async function boot() {
   sky = makeSky(scene);
   world = buildWorld(scene);
   fx = new FX(scene);
+  initWreck(scene, fx); G.airport = buildAirport(scene); // (💥 wreck.js + ✈️ the airfield: flight.js)
   // tricks, winch, lights, mowing, heavy equipment, the clock + the radio (extras.js)
   extras = new Extras(scene, { toast: H.toast, pay, bumpMoney: () => H.bumpMoney(), money, fx, S, save, low: !quality || IN.touch, inRace: () => !!G.race,
     radioText: (t) => { const el = $("radioTxt"); if (el) { el.textContent = t; el.classList.toggle("hidden", !t); } } });
@@ -1407,6 +1564,7 @@ async function boot() {
     const c = spawnCar(s);
     if (s.on && G.TRS.has(s.on)) { const tr = G.TRS.get(s.on); const sl = freeSlots(tr, sizeOf(c)); if (sl) { c.on = tr; loadOnto(tr, { uid: s.uid }, c.m, sl); } else s.on = null; }
   }
+  for (const c of G.CARS.values()) if (c.s.dmg) { if (c.s.dmg >= DMG.fire) c.s.dmg = DMG.smoke + 10; dress(c.m, c.s.dmg); applyLook(c.m, c.s); } // (saved crash damage: no fires when you load up)
   for (const c of G.CARS.values()) if (c.s.bed && G.CARS.has(c.s.bed) && !c.on && BEDS[G.CARS.get(c.s.bed).s.id]) putInBed(c, G.CARS.get(c.s.bed)); else c.s.bed = null;
   for (const t of G.TRS.values()) if (t.s.hitched && G.CARS.has(t.s.hitched) && !G.CARS.get(t.s.hitched).on) t.hitched = G.CARS.get(t.s.hitched).b;
   jobs = new Jobs(jobApi);
@@ -1419,6 +1577,7 @@ async function boot() {
     indoors: () => inside(), roomId: () => (inside() ? interiors.cur.bd.id : null), openVault: () => heist.openVault(),
     civilians: () => npcs.targets(), knockCiv: (c, role) => npcs.knock(c, role), alarm: (x, z, r) => npcs.alarm(x, z, r), dropMine: (x, z) => npcs.dropMine(x, z), confiscate: () => npcs.confiscate(),
     racing: () => !!G.race, copsOff: () => !!(mp && mp.copsOff), onRoad: () => !!mine() && (mine().b.surf === SURF.ROAD || mine().b.surf === SURF.TOWN),
+    hurtMyCar: (pts) => { const c = mine(); if (c) hurtCar(c, pts); }, die: (why) => die(why), dead: () => !!G.dead,
     friends: () => (mp && mp.on ? mp.list() : []), zap: (id, k) => mp.zap(id, k), shared: (x, y, z, tx, ty, tz, w) => mp.shot([x, y, z], [tx, ty, tz], w),
   });
   fishing = new Fishing({ scene, fx, toast: H.toast, banner: H.banner, me: () => G.me.w, person: () => G.me.p, onBoat: () => boatDeckAt(G.me.w.x, G.me.w.z) > -1e9, rodModel: () => (S.equip === "rod" ? G.me.p.item && G.me.p.item.userData.bend ? G.me.p.item : itemModels["r" + S.rod] : null) });
@@ -1442,7 +1601,7 @@ async function boot() {
       const c = mine(), p = inside() ? G.me.w : mapPos(), b = c && c.b;
       // tilt = how the ride is tipped (nose up/down incl. wheelies + flips, lean, wheelie, trick spin) so friends see it
       const tilt = b && !inside() ? [-(b.pitch || 0) - (b.wa || 0) + (b.sa || 0) - (b.tPitch || 0), (b.roll || 0) + (b.tRoll || 0), (b.wa || 0) - (b.sa || 0), b.tYaw || 0].map((v) => Math.round(v * 100) / 100) : null;
-      return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, moving: c ? speedOf(c.b) > 1 : G.me.w.moving > 0.5, speed: c ? speedOf(c.b) : 0, tilt, car: c ? { id: c.s.id, paint: c.s.paint, code: modCode(c.s) } : null };
+      return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, moving: c ? speedOf(c.b) > 1 : G.me.w.moving > 0.5, speed: c ? speedOf(c.b) : 0, tilt, car: c ? { id: c.s.id, paint: c.s.paint, code: modCode(c.s), st: stageOf(c.s.dmg || 0, c.wreck) } : null };
     },
     // what you have out near you, so friends see it too: parked rides, trailers, your camp (closest first)
     // (things riding along with the ride you're driving, like a bike in your truck bed or your hitched trailer and the
@@ -1462,7 +1621,8 @@ async function boot() {
           else if (d(p.x, p.z) < 250) out.push([d(p.x, p.z), "c", c.s.id, c.s.paint, p.x, p.z, p.yaw, 0, p.y]);
           continue;
         }
-        if (d(c.b.x, c.b.z) < 250) out.push([d(c.b.x, c.b.z), "c", c.s.id, c.s.paint, c.b.x, c.b.z, c.b.yaw, 0]);
+        if (c.hidden || (airfield && airfield.atHome(c))) continue; // (everyone has their own planes on the airfield)
+        if (d(c.b.x, c.b.z) < 250) out.push([d(c.b.x, c.b.z), "c", c.s.id, c.wreck ? 0x141414 : c.s.paint, c.b.x, c.b.z, c.b.yaw, 0, ...(c.b.air || c.b.y > groundAt(c.b.x, c.b.z) + 1 ? [c.b.y] : [])]);
       }
       for (const t of G.TRS.values()) {
         if (my && t.hitched === my.b) { const l = rel(world(t.model.root)); out.push([-2, "t", t.T.id, t.s.color ?? 0x4a4e58, l.x, l.z, l.yaw, 1, l.y]); }
@@ -1474,6 +1634,7 @@ async function boot() {
     pin(who, x, z) { G.pins.push({ x, z, name: who }); if (G.pins.length > 5) G.pins.shift(); GAME.setWaypoint({ x, z, name: who + "’s pin 📍" }); },
     changed() { UI.mpChanged && UI.mpChanged(); $("bPhone").classList.toggle("dot", mp.unread > 0); },
     zapped: (p, k) => crime.zappedBy(p, k), shot: (p, x, w) => crime.friendShot(p, x, w),
+    boom: (x, y, z, big) => friendBoom(x, y, z, big), // (a friend's ride blew up)
     // a friend rammed you: your ride gets shoved (on foot you just stumble)
     bumped(p, vx, vz) {
       const c = mine(); const sp = Math.hypot(vx, vz);
@@ -1483,6 +1644,9 @@ async function boot() {
   });
   // little red rings where robbers can rob things outside (only robbers see them)
   G.robMarks = ROB_SPOTS.filter((sp) => !sp.room).map((sp) => { const m = makeMarker(scene, sp.x, sp.z, 1.4, "#ff4a4a", sp.icon); m.icon.scale.set(1.6, 1.6, 1); m.icon.position.y = 2.6; m.spot = sp; m.g.visible = false; return m; });
+  // ✈️ the planes on the airfield apron (not yours: they go back to their spots, flight.js)
+  airfield = new Airfield({ spawn: (s) => spawnCar(s), mine: () => mine(), me: () => mapPos(), taken: (id, paint) => !!(mp && mp.on && mp.hasRide(id, paint)),
+    reset: (c) => { c.wreck = null; c.s.dmg = 0; rebuildModel(c); } });
   if (S.role === "cop") { const c = spawnPoliceCar(); if (S.driving === POLICE_UID) { Object.assign(c.b, { x: S.px, z: S.pz }); settle(c.b); } }
   hotBeacons(S.role);
   applyItem();
@@ -1536,7 +1700,8 @@ const MV = {
   teleport(x, z, yaw = 0) { teleportMe(x, z, yaw); },
   input: null,
   // drive with a fixed input for n steps (headless tests)
-  drive(thr, steer, n = 60, hand = false) { const c = mine(); if (!c) return "on foot"; for (let i = 0; i < n; i++) { const b = stepCar(c.b, { thr, steer, hand }, DT); carEffects(c, b, { thr, steer, hand }, DT); carVsStuff(c.b); for (const t of G.TRS.values()) stepTrailer(t, DT); if (G.tow) stepTrailer(G.tow, DT); jobs.update(DT); if (G.race) raceTick(DT); fx.update(DT); G.time += DT; } return MV.state; },
+  drive(thr, steer, n = 60, hand = false) { const c = mine(); if (!c) return "on foot"; for (let i = 0; i < n; i++) { const pl = isPlane(c), b = pl ? stepPlane(c.b, { thr, steer, hand }, DT) : stepCar(c.b, { thr, steer, hand }, DT); if (pl) planeEffects(c, b, { thr, steer, hand }, DT); else carEffects(c, b, { thr, steer, hand }, DT); carVsStuff(c.b); for (const t of G.TRS.values()) stepTrailer(t, DT); if (G.tow) stepTrailer(G.tow, DT); jobs.update(DT); if (G.race) raceTick(DT); fx.update(DT); G.time += DT; } return MV.state; },
+  get airfield() { return airfield; }, hurt(pts) { hurtCar(mine(), pts); return mine() && mine().s.dmg; }, die(why = "test") { die(why); },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   render() { draw(DT); },
   freeze(v = true) { G.frozen = v; },

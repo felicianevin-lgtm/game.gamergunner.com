@@ -33,7 +33,7 @@ function dial(label, n, red) {
 const box = (p, w, h, d, x, y, z, m, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.rotation.x = rx; p.add(b); return b; };
 
 // which rides get one (bikes, quads, mowers, diggers + the side-by-sides have their own)
-export const wantsCockpit = (v) => !(v.bike || v.quad || v.mower || v.heavy || ["sxs", "sxs4", "swamp", "mudmower", "racemower", "ztmower", "lawntractor"].includes(v.id));
+export const wantsCockpit = (v) => !(v.bike || v.quad || v.mower || v.heavy || v.plane || ["sxs", "sxs4", "swamp", "mudmower", "racemower", "ztmower", "lawntractor"].includes(v.id));
 
 // C = the ride's model, eye = where the driver's eyes are (in the ride's body space), paint = the paint material
 export function buildCockpit(C, eye, paint) {

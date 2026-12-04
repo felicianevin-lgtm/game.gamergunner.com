@@ -16,6 +16,7 @@ import { WATER_Y } from "./layout.js";
 import { S, save } from "./save.js";
 import { buildTrailer, trailerById, trailerBack } from "./trailer.js";
 import { campModel, campItem } from "./camp.js";
+import { dress, charModel, burnFx, STAGE_DMG } from "./wreck.js";
 
 export const QUICK = ["Meet me here!", "Race me!", "Need a tow!", "Cops are coming!", "Let’s go fishing!", "Follow me!", "Nice ride!", "Be right back!"];
 const ERRORS = { notfound: "Nobody is in a lobby with that code.", taken: "That code is taken. Try again!", full: "That lobby is full (8 players).", otherroom: "That code is for a different game.", banned: "You can’t join that lobby.", locked: "That lobby is locked.", badmode: "Something went wrong.", expired: "You were gone too long. Join again!", gbanned: "You can’t play online right now.", slowdown: "Too many tries. Wait a minute!" };
@@ -157,11 +158,18 @@ export class MP {
       top: Math.min(5, d(0)), legs: Math.min(2, d(1)), hat: Math.min(3, d(2)), glasses: Math.min(2, d(4) >> 2), extra: d(4) & 3, acc: CLOTH_COLORS[d(5)] ?? 0xffffff,
       bw: k[7] ? Math.min(4, parseInt(String(k[7])[0], 16) || 0) : 1, br: k[7] ? Math.min(3, parseInt(String(k[7])[1], 16) || 0) : 0 };
     p.model = makePerson(look); this.api.scene.add(p.model.root);
-    const parts = (p.v || "").split("|"), [vid, code] = (parts[1] || "").split(":");
+    // "w|id:mods+stage|color": stage = how wrecked their ride is (wreck.js: 1 scratched, 2 smoking, 3 on fire, 4 blown up)
+    const parts = (p.v || "").split("|"), [vc, st] = (parts[1] || "").split("+"), [vid, code] = (vc || "").split(":"), stage = Math.max(0, Math.min(4, parseInt(st, 10) || 0));
     if (parts.length === 3 && vehicleById(vid).id === vid) {
       p.car = buildCar(carFromCode(vid, code, unhex(parts[2])), { driver: look });
       this.api.scene.add(p.car.root); p.model.root.visible = false;
+      if (stage) dress(p.car, STAGE_DMG[stage]);
+      if (stage === 4) charModel(p.car);
+      // it just blew up: BOOM where they are
+      if (stage === 4 && p.stage !== undefined && p.stage < 4 && p.x !== undefined && this.api.boom) { const v = vehicleById(vid); this.api.boom(p.x, p.y, p.z, v.jet ? 2.6 : v.plane ? 1.5 : 1); }
+      if (stage === 4 && p.stage !== 4) p.wreckT = 0;
     }
+    p.stage = parts.length === 3 ? stage : 0;
     p.tag = tag(tagText(p)); this.api.scene.add(p.tag);
   }
   retag(p) { if (!p.tag) return; this.api.scene.remove(p.tag); p.tag.material.map.dispose(); p.tag = tag(tagText(p)); this.api.scene.add(p.tag); this.api.changed(); }
@@ -169,6 +177,15 @@ export class MP {
   sendRole(now) { if (!this.on) return; const r = ROLES.indexOf(S.role), w = S.wanted | 0; if (now || r !== this.lastRole || w !== this.lastWanted) { this.lastRole = r; this.lastWanted = w; this.roleT = 5; this.send({ t: "mvrole", r: Math.max(0, r), w }); } }
   zap(id, k) { this.send({ t: "mvzap", id, k }); }
   bump(id, vx, vz) { if (this.on) this.send({ t: "mvbump", id, v: [Math.round(vx * 10) / 10, Math.round(vz * 10) / 10] }); }
+  // does a friend have this ride out (flying it, or parked somewhere)? (the airfield planes: flight.js)
+  hasRide(id, paint) {
+    for (const p of this.players.values()) {
+      const parts = (p.v || "").split("|"), vid = (parts[1] || "").split("+")[0].split(":")[0];
+      if (parts.length === 3 && vid === id && unhex(parts[2]) === paint && !p.away) return true;
+      for (const e of p.parkM || []) if (e && e.it.k === "c" && e.it.id === id && e.it.c === paint) return true;
+    }
+    return false;
+  }
   // a friend's ride you're standing next to (to hop in): the player
   rideNear(x, z) { for (const p of this.players.values()) if (p.car && !p.away && !p.room && !p.ride && p.x !== undefined && Math.hypot(p.x - x, p.z - z) < p.car.len / 2 + 2.4) return p; return null; }
   // friends' cars as bump circles: [{ id, x, z, r, len }]
@@ -201,7 +218,7 @@ export class MP {
     this.sendT -= dt;
     const me = this.api.me();
     if (this.sendT <= 0) { this.sendT = 0.1; const o = { t: "s", p: [me.x, me.y, me.z], r: me.yaw, w: me.moving ? 1 : 0, c: 0 }; if (me.tilt) o.a = me.tilt; this.send(o); }
-    const v = me.car ? "w|" + me.car.id + (me.car.code ? ":" + me.car.code : "") + "|" + hex(me.car.paint) : "";
+    const v = me.car ? "w|" + me.car.id + (me.car.code ? ":" + me.car.code : "") + (me.car.st ? "+" + me.car.st : "") + "|" + hex(me.car.paint) : "";
     if (v !== this.lastCar) { this.lastCar = v; this.carAgain = 0.8; this.send({ t: "car", v }); }
     else if (this.carAgain > 0 && (this.carAgain -= dt) <= 0) this.send({ t: "car", v }); // (once more, in case a fast change got skipped by the server)
     this.roleT = (this.roleT || 0) - dt; this.sendRole(this.roleT <= 0);
@@ -252,7 +269,8 @@ export class MP {
         const wa = A[2], rz = wa < 0 ? p.car.frontZ || 0 : p.car.rearZ || 0; // (negative = a stoppie, around the front wheel)
         p.car.root.position.set(p.x + Math.sin(p.r) * rz * (1 - Math.cos(wa)), p.y + 0.06 - rz * Math.sin(wa), p.z + Math.cos(p.r) * rz * (1 - Math.cos(wa)));
         p.car.root.rotation.set(A[0], p.r + A[3], A[1], "YXZ");
-        animateCar(p.car, { speed: p.walk ? 8 : 0, steer: 0 }, dt); p.tag.position.set(p.x, p.y + 3.4, p.z);
+        animateCar(p.car, { speed: p.walk ? 8 : 0, steer: 0 }, dt); p.tag.position.set(p.x, p.y + 3.4 + (p.car.plane ? p.car.len * 0.15 : 0), p.z);
+        if (p.stage >= 2) { if (p.stage === 4) p.wreckT = (p.wreckT || 0) + dt; burnFx(p.car, p.stage, dt, p.wreckT || 0); }
       }
       else { const g = myRoom ? p.y : Math.max(p.y, groundAt(p.x, p.z) - 0.2); p.model.root.position.set(p.x, g, p.z); p.model.root.rotation.y = p.r; p.model.pose(p.walk ? "walk" : "stand", time); p.tag.position.set(p.x, g + 2.5, p.z); }
       p.tag.material.opacity = p.away ? 0.4 : 1;

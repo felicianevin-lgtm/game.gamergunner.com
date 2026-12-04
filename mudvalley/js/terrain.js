@@ -2,7 +2,7 @@
 // and answers "how high is the ground here?" and "is this road, dirt or mud?" for the driving physics.
 import * as THREE from "/create/vendor/three.module.js";
 import { bakeGroup } from "./vehicles.js";
-import { HALF, EDGE, WATER_Y, riverX, RIVER_W, FORD_Z, MOUNTAIN, MANSION_HILL, POND, LAKE, FROST, RING_R, SPOKES, FLATS, ROADS, TRAILS, MUDS, RAMPS, MOTO_TRACK, SPEEDWAY, DRIFT_TRACK, MX2_TRACK, WHOOPS } from "./layout.js";
+import { HALF, EDGE, WATER_Y, riverX, RIVER_W, FORD_Z, MOUNTAIN, MANSION_HILL, POND, LAKE, FROST, RING_R, SPOKES, FLATS, ROADS, TRAILS, MUDS, RAMPS, MOTO_TRACK, SPEEDWAY, DRIFT_TRACK, MX2_TRACK, WHOOPS, AIRPORT } from "./layout.js";
 
 export const CELL = 5, N = (HALF * 2) / CELL; // the height grid: N x N squares of 5 m
 const V = N + 1;
@@ -336,6 +336,8 @@ function paintSurfaces() {
   const order = [["trail", SURF.DIRT], ["track", SURF.TRACK], ["road", SURF.ROAD], ["speedway", SURF.ROAD]];
   for (const [kind, code] of order) for (const p of PATHS) if (p.kind === kind) for (let i = 0; i < p.n; i++) stamp(p.x[i], p.z[i], p.w / 2 + (kind === "speedway" ? 1.4 : 0.3), code);
   for (const m of MUD_LIST) stamp(m.x, m.z, m.r * 0.92, SURF.MUD, (c) => c === SURF.ROAD);
+  // the airfield's runway + apron are paved (no grass poking through, road grip for the planes' wheels)
+  for (const R of [AIRPORT.runway, AIRPORT.apron]) for (let j = Math.floor((R.z0 + HALF) / SC); j <= Math.floor((R.z1 + HALF) / SC); j++) for (let i = Math.floor((R.x0 + HALF) / SC); i <= Math.floor((R.x1 + HALF) / SC); i++) S[j * SN + i] = SURF.ROAD;
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
     const x = -HALF + (i + 0.5) * SC, z = -HALF + (j + 0.5) * SC;
     if (hAt(x, z) < WATER_Y - 0.05 && S[j * SN + i] !== SURF.ROAD && S[j * SN + i] !== SURF.MUD) S[j * SN + i] = SURF.WATER; // (super deep mud pits stay mud)
