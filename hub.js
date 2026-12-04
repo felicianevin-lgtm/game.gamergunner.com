@@ -552,7 +552,13 @@
       try { var p = fr.contentWindow.location; if (p.pathname === location.pathname && fr.contentWindow.document.querySelector("header.top")) { closeFull(); var h = p.hash; if (h && h !== location.hash) location.hash = h; return; } } catch (x) {}
       fr.focus();
     });
-    fr.src = url;
+    // (the newest version of the game: version.json changes with every update, tools/stamp-site.py. The host lets
+    //  browsers keep a page for 10 minutes, so without this you could get the old game right after an update.)
+    var local = !/^[a-z]+:\/\//i.test(url) || url.indexOf(location.origin + "/") === 0;
+    if (local) fetch("version.json?t=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (j) { if (fullBox === box) fr.src = url + (url.indexOf("?") < 0 ? "?" : "&") + "v=" + encodeURIComponent(j.v); })
+      .catch(function () { if (fullBox === box) fr.src = url; });
+    else fr.src = url;
     box.querySelector(".fp-back").onclick = closeFull;
     box.querySelector(".fp-fs").onclick = function () { goFull(box); fr.focus(); };
   }
