@@ -1,8 +1,8 @@
 // MUD VALLEY RP: ✈️ airplanes + the Mud Valley Airfield (north-west of the valley, up the airport road).
 // The planes sit on the apron. Walk up and press F to steal one, taxi out onto the runway, hold W to speed up and
 // pull up into the sky. Kid-friendly arcade flying:
-//   W = nose up (climb), S = nose down (dive), A / D = bank + turn, Space = throttle back (slow down to land).
-//   Let go of everything and the plane levels itself out. Too slow = it stalls and the nose drops.
+//   W = nose up (climb), S = nose down (dive), A / D = roll (hold it for barrel rolls!), ← / → = turn the nose
+//   slowly left / right, Space = throttle back (slow down to land). Let go of everything and the plane levels itself out. Too slow = it stalls and the nose drops.
 //   Land gently (not too steep, wings level) on the runway or any flat field. Hit the ground hard = 💥.
 // Jump out in the air and a parachute opens. Planes left somewhere far away get flown back to the airfield.
 import * as THREE from "/create/vendor/three.module.js";
@@ -14,10 +14,10 @@ import { vehicleById, newCar, bakeGroup } from "./vehicles.js";
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const isPlane = (c) => !!(c && vehicleById(c.s.id).plane);
-export const FLY = { ceiling: 420, crashV: 7.5, pitchRate: 0.95, bank: 1.05, gravity: 9.8, climb: 0.4, dive: 0.65 };
+export const FLY = { ceiling: 420, crashV: 7.5, pitchRate: 0.95, rollRate: 2.8, rudder: 0.5, gravity: 9.8, climb: 0.4, dive: 0.65 };
 
 // ---------------------------------------------------------------- one step of flying (or rolling on the ground)
-// inp = { thr: -1..1, steer: -1..1, hand: Space }. Sets b.crash = how hard you hit something (main.js turns it into damage)
+// inp = { thr: -1..1, steer: -1..1 (A / D: roll), yaw: -1..1 (arrow keys: turn the nose), hand: Space }. Sets b.crash = how hard you hit something (main.js turns it into damage)
 export function stepPlane(b, inp, dt) {
   const v = vehicleById(b.car.id), t = b.t, top = t.top, vTO = v.takeoff || 22, stall = v.stall || 15;
   b.hit = 0; b.land = 0; b.crash = 0; b.wa = 0; b.sa = 0; b.burn = false; b.mudD = 0; b.heat = 0; b.wheelie = false; b.stoppie = false;
@@ -36,7 +36,7 @@ export function stepPlane(b, inp, dt) {
     const s = surfaceAt(b.x, b.z);
     if (s !== SURF.ROAD && s !== SURF.TOWN && Math.abs(b.spd) > 6) { b.spd -= b.spd * (s === SURF.MUD ? 0.9 : 0.12) * dt; b.suspV = (b.suspV || 0) + (Math.random() - 0.5) * Math.min(1, b.spd / 20) * 14 * dt; } // (bumpy grass)
     const turnK = Math.min(1, Math.abs(b.spd) / 2.5) * (1 - 0.65 * Math.min(1, Math.abs(b.spd) / Math.max(1, vTO)));
-    b.yawRate = -b.steer * 1.5 * turnK * (b.spd < -0.3 ? -1 : 1);
+    b.yawRate = -clamp(b.steer + (inp.yaw || 0), -1, 1) * 1.5 * turnK * (b.spd < -0.3 ? -1 : 1);
     b.yaw += b.yawRate * dt;
     b.roll += (0 - b.roll) * Math.min(1, dt * 8);
     const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw);
@@ -62,9 +62,11 @@ export function stepPlane(b, inp, dt) {
     const alt = b.y - fl(b.x, b.z);
     if (b.y > FLY.ceiling && pr > -0.3) pr = Math.min(pr, -0.35 * (b.y - FLY.ceiling) / 20 - 0.1); // (the sky ends up here)
     b.pitch = clamp(b.pitch + pr * dt, -1.25, 1.2);
-    // bank into turns (A / D), the turn rate comes from the bank
-    b.roll += (b.steer * FLY.bank - b.roll) * Math.min(1, dt * 2.6);
-    b.yawRate = -Math.sin(b.roll) * t.turn * (0.4 + 0.6 * lift);
+    // A / D roll the plane (keep holding = a barrel roll). Let go and it rolls back level. Banking turns you,
+    // and the arrow keys turn the nose gently left / right (the rudder)
+    if (Math.abs(st) > 0.05) b.roll = wrap(b.roll + st * FLY.rollRate * dt);
+    else { b.roll = wrap(b.roll); b.roll -= b.roll * Math.min(1, dt * 1.6); }
+    b.yawRate = -Math.sin(b.roll) * t.turn * (0.4 + 0.6 * lift) - (inp.yaw || 0) * FLY.rudder;
     b.yaw += b.yawRate * dt;
     // the fence around the valley: the plane turns itself around
     const edge = Math.max(Math.abs(b.x), Math.abs(b.z)) > EDGE - 90;
@@ -79,7 +81,7 @@ export function stepPlane(b, inp, dt) {
   // move
   const nx0 = b.x + b.vx * dt, nz0 = b.z + b.vz * dt;
   b.x = clamp(nx0, -EDGE, EDGE); b.z = clamp(nz0, -EDGE, EDGE);
-  if (b.x !== nx0 || b.z !== nz0) { if (b.air) b.crash = Math.max(b.crash, b.spd); else b.hit = Math.max(b.hit, Math.abs(b.spd)); b.spd *= -0.2; }
+  if (b.x !== nx0 || b.z !== nz0) { if (b.air) b.yaw += Math.PI * dt; else { b.hit = Math.max(b.hit, Math.abs(b.spd)); b.spd *= -0.2; } } // (in the air the fence just turns you around)
   const floor = fl(b.x, b.z);
   if (b.air) {
     if (b.y <= floor) {
@@ -95,6 +97,8 @@ export function stepPlane(b, inp, dt) {
   for (let k = 0; k < nC; k++) {
     const off = (k / (nC - 1) - 0.5) * len * 0.85, cx = b.x + fx * off, cz = b.z + fz * off, p = pushOut(cx, cz, rad, b.y + 0.6);
     if (!p.hit) continue;
+    // (lots of things only say "tall" (99 m) without a real height: up in the air, only count them if you're down low)
+    if (b.air && p.top > 90 && b.y - groundAt(cx, cz) > 12) continue;
     b.x += p.x - cx; b.z += p.z - cz;
     const vn = b.vx * p.nx + b.vz * p.nz;
     if (vn < 0) { if (b.air || Math.abs(b.spd) > 14) b.crash = Math.max(b.crash, Math.abs(b.spd)); else b.hit = Math.max(b.hit, -vn); b.spd *= 0.25; b.vx -= p.nx * vn; b.vz -= p.nz * vn; }

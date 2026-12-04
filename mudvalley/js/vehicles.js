@@ -555,6 +555,7 @@ export function animateCar(C, st, dt) {
   }
   if (C.forks) for (const f of C.forks) f.rotation.y = -(st.steer || 0) * 0.45;
   // a plane's propeller: st.prop = how fast it spins (0..1; friends' planes spin when they move). Fast = a see-through blur
+  if (C.fans) { const k = st.prop ?? (st.speed > 0.5 ? 1 : 0); for (const f of C.fans) f.rotation.z += (0.15 + k) * 30 * dt; } // (jet engine fans)
   if (C.prop) { const k = st.prop ?? (st.speed > 0.5 ? 1 : 0); C.prop.rotation.z += k * 55 * dt; C.prop.userData.blur.material.opacity = Math.max(0, k - 0.45) * 0.45; for (const b of C.prop.children) if (b !== C.prop.userData.blur) b.visible = k < 0.85 || Math.random() < 0.3; }
   // the police light bar: red, blue, red, blue...
   if (C.lights) { const on = st.siren, ph = Math.floor((st.t || performance.now() / 1000) * 7) % 2; C.lights[0].material.color.setHex(on && ph ? 0xff2a2a : 0x6a1a1a); C.lights[1].material.color.setHex(on && !ph ? 0x2a6aff : 0x1a2a6a); }
@@ -1598,6 +1599,20 @@ function realPlane(C, P) {
   for (const p of P.body) C.body.add(new THREE.Mesh(toCreasedNormals(p.geo, 0.6), mat[p.mat] || M.white));
   C.len = H.len; C.wid = H.wid; C.span = H.span; C.hood = null; C.hitch.set(0, 0, -60); C.plane = true;
   const g = H.gear; C.seat.set(0.5, g.nose.y + 1.6, g.nose.z + 2.5);
+  // the 4 engines: smooth covers built here (the model's own fell apart when it got shrunk), at the model's engine spots
+  C.fans = [];
+  for (const e of H.engines || []) {
+    const r = e.r, L = e.len * 1.5, z0 = e.z + e.len * 0.5;
+    const cow = new THREE.LatheGeometry([[r * 0.5, -L], [r * 0.62, -L * 0.75], [r * 0.95, -L * 0.42], [r * 1.05, -L * 0.15], [r * 1.02, 0], [r * 0.9, 0.02]].map(([a, b]) => new THREE.Vector2(a, b)), 22);
+    cow.rotateX(Math.PI / 2); cow.translate(e.x, e.y, z0); C.body.add(new THREE.Mesh(cow, M.cowl || (M.cowl = new THREE.MeshLambertMaterial({ color: 0xf4f4f4, side: THREE.DoubleSide }))));
+    const inlet = new THREE.Mesh(new THREE.CircleGeometry(r * 0.9, 22), M.dark); inlet.position.set(e.x, e.y, z0 - 0.25); C.body.add(inlet);
+    const fan = new THREE.Group(); fan.position.set(e.x, e.y, z0 - 0.2); C.body.add(fan); C.fans.push(fan);
+    for (let i = 0; i < 12; i++) { const bl = new THREE.Mesh(new THREE.BoxGeometry(0.1, r * 0.8, 0.02), M.frame); bl.position.y = r * 0.45; const arm = new THREE.Group(); arm.rotation.z = (i / 12) * Math.PI * 2; bl.rotation.y = 0.5; arm.add(bl); fan.add(arm); }
+    cy(fan, r * 0.22, 0.35, 0, 0, 0.12, M.frame, 12, Math.PI / 2, 0, 0.02); // (the spinner in the middle)
+    cy(C.body, r * 0.42, L * 0.3, e.x, e.y, z0 - L * 1.08, M.dark, 14, -Math.PI / 2, 0, r * 0.12); // exhaust cone
+    bx(C.body, 0.22, 0.6, e.len * 1.1, e.x, e.y + r + 0.2, z0 - L * 0.45, M.white); // the pylon up to the wing
+  }
+  C.anim = [...(C.anim || []), ...C.fans];
   // nose gear (2 wheels) + the two main gear legs (2 wheels each)
   tube(C.body, V3(0, g.nose.y + 0.3, g.nose.z), V3(0, 0.5, g.nose.z), 0.13, M.frame);
   wheel(C, 0.3, g.nose.z, 0.5, 0.32, true); wheel(C, -0.3, g.nose.z, 0.5, 0.32, true);

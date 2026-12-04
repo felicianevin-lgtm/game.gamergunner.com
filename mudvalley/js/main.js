@@ -344,7 +344,7 @@ function burnTick(dt) {
     else if ((c.s.dmg || 0) >= DMG.fire) { c.s.dmg += DMG.burn * dt; if (c.s.dmg >= 100) blowUp(c); }
     c.stage = stageOf(c.s.dmg || 0, c.wreck);
     // planes nobody is flying (you jumped out!) keep going... nose down, until they hit something
-    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { thr: -0.4, steer: 0.25, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
+    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { thr: -0.4, steer: 0, yaw: 0.3, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
     else if (c !== mine() && c.wreck && c.b.air) { const b = c.b; b.vy -= 24 * dt; b.y += b.vy * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.yaw += b.yawRate * dt; const g = groundAt(b.x, b.z); if (b.y <= g) { b.y = g; b.air = false; b.vy = 0; b.vx = b.vz = 0; } }
   }
 }
@@ -393,8 +393,8 @@ function planeEffects(c, b, inp, dt) {
   if (b.flood > 0.5) { G.hint = "💦 The plane is sinking! Get out!"; G.hintT = 0.3; }
   const alt = Math.max(0, Math.round(b.alt || 0)), lift = (sp - v.stall * 0.75) / (v.stall * 0.5);
   if (c.wreck) G.planeHint = null;
-  else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph to take off · A/D steer · S brake" : "✈️ Keep holding W to pull up!";
-  else G.planeHint = "✈️ " + alt + " m up · W climb · S dive · A/D turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
+  else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph to take off · A/D or ←/→ steer · S brake" : "✈️ Keep holding W to pull up!";
+  else G.planeHint = "✈️ " + alt + " m up · W climb · S dive · A/D roll (hold = barrel roll) · ←/→ turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
   if (b.air && lift < 0.6 && !c.wreck) { G.hint = "⚠️ STALL! Too slow: let go of W and dive (S) to speed up!"; G.hintT = 0.3; }
   if (c.wreck) { engine(false); return; }
   const k = Math.min(1, sp / top);
@@ -1144,6 +1144,7 @@ function tick(dt) {
   // driving
   if (c) {
     const inp = blocked || raceLock || G.dead ? { thr: 0, steer: 0, hand: true } : IN.drive();
+    if (isPlane(c)) inp.yaw = blocked || G.dead ? 0 : IN.arrowLook().x; // (in a plane the arrow keys turn the nose, not the camera)
     if (c.wreck && isPlane(c)) { inp.thr = -1; inp.steer = 0.4; inp.hand = false; } // (a burning plane spirals down)
     inp.wheelie = G.wheelieTap; G.wheelieTap = false;
     if (G.kick && G.kick.c === c) { inp.thr = 0; inp.wheelie = false; kickTick(c, dt); } else if (G.kick) G.kick = null;
@@ -1400,7 +1401,8 @@ function updateCamera(dt) {
   const sens = IN.controls.sens || 1, inv = IN.controls.invert ? -1 : 1; // (📱 Settings → 🎮 Controls: camera speed + flip up/down)
   cam.yaw -= IN.look.dx * 0.006 * sens; cam.pitch = clamp(cam.pitch + IN.look.dy * 0.004 * sens * inv, -0.05, 1.25);
   IN.look.dx = IN.look.dy = 0;
-  const ak = IN.arrowLook(); // arrow keys turn the camera too
+  const ak = IN.arrowLook(); // arrow keys turn the camera too (not left / right in a plane: they steer it)
+  if (c && c.m.plane) ak.x = 0;
   if (ak.x || ak.y) { cam.yaw -= ak.x * dt * 2.4 * sens; cam.pitch = clamp(cam.pitch - ak.y * dt * 1.2 * sens * inv, -0.05, 1.25); IN.look.lastT = performance.now(); }
   if (IN.look.zoom) { cam.zoom = clamp(cam.zoom * (IN.look.zoom > 0 ? 1.12 : 0.89), 0.55, 2); IN.look.zoom = 0; }
   const dragging = performance.now() - IN.look.lastT < 1300;
