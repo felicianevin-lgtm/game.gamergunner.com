@@ -271,6 +271,7 @@ function startNet() {
     else if (m.t === "leave") { const f = remotes.get(m.id); if (f) { removeFighter(f); remotes.delete(m.id); feedNote(f.name + " left"); } updateBots(); refreshOnline(); }
     else if (m.t === "s") { const f = remotes.get(m.id); if (f) remoteState(f, m, false); }
     else if (m.t === "ev") onEvent(remotes.get(m.id), m.e || {});
+    else if (m.t === "chat" && typeof m.m === "string") addChat(m.id === myId ? "You" : m.n, m.m, m.id === myId);
     else if (m.t === "reset") { for (const f of remotes.values()) removeFighter(f); remotes.clear(); myId = 0; updateBots(); refreshOnline(); }
   }, server);
   refreshOnline();
@@ -360,6 +361,7 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (["w", "a", "s", "d", " ", "q", "f", "r", "g", "1", "2", "3", "4", "shift", "tab", "arrowleft", "arrowright", "arrowup", "arrowdown"].includes(k)) e.preventDefault();
   if (e.repeat) return;
+  if ((k === "t" || k === "enter") && !menuOpen) { e.preventDefault(); openChat(); return; }
   keys.add(k);
   if (!me || menuOpen) return;
   if (k === "shift") setShiftLock(!shiftLock);
@@ -490,6 +492,36 @@ function feed(killer, victim, color) {
   $("feed").prepend(d); setTimeout(() => d.remove(), 6000);
   while ($("feed").children.length > 5) $("feed").lastChild.remove();
 }
+// ---------------------------------------------------------------- chat: T (or Enter) opens it, Enter sends, Esc closes.
+// Everybody on your server sees it. The server filters it (bad words -> ***, no links) and allows one every 1.5 s.
+const chatEl = document.createElement("div"); chatEl.id = "chat";
+chatEl.innerHTML = '<div id="chatLog"></div><form id="chatForm" class="hidden"><input id="chatIn" maxlength="80" autocomplete="off" placeholder="Say something… (Enter to send, Esc to close)"><button type="submit">Send</button></form>';
+$("hud").appendChild(chatEl);
+const chatBtn = document.createElement("button"); chatBtn.type = "button"; chatBtn.textContent = "💬 Chat (T)"; chatBtn.onclick = () => openChat(); $("topR").prepend(chatBtn);
+let chatOpen = false, chatLastSend = 0;
+function addChat(who, text, mine) {
+  const d = document.createElement("div"); d.className = mine ? "me" : who ? "" : "sys";
+  d.innerHTML = (who ? "<b>" + esc(who) + ":</b> " : "") + esc(text); $("chatLog").appendChild(d);
+  while ($("chatLog").children.length > 30) $("chatLog").firstChild.remove();
+  d.dataset.t = Date.now(); $("chatLog").scrollTop = 1e6; chatFade();
+}
+function chatFade() { const now = Date.now(); for (const d of $("chatLog").children) d.classList.toggle("old", !chatOpen && now - d.dataset.t > 12000); }
+setInterval(chatFade, 1000);
+function openChat() {
+  if (menuOpen) return;
+  chatOpen = true; keys.clear(); $("chatForm").classList.remove("hidden"); chatEl.classList.add("open"); chatFade();
+  setTimeout(() => $("chatIn").focus(), 0);
+}
+function closeChat() { chatOpen = false; $("chatIn").value = ""; $("chatIn").blur(); $("chatForm").classList.add("hidden"); chatEl.classList.remove("open"); chatFade(); canvas.focus(); }
+$("chatForm").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("chatIn").value.trim();
+  if (!text) { closeChat(); return; }
+  if (!net || !myId) { addChat("", "Not connected to a server yet."); return; }
+  if (Date.now() - chatLastSend < 1500) { addChat("", "Slow down a little!"); return; }
+  chatLastSend = Date.now(); net.send({ t: "chat", m: text.slice(0, 80) }); $("chatIn").value = "";
+};
+$("chatIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeChat(); } });
 function feedNote(text) { const d = document.createElement("div"); d.className = "note"; d.textContent = text; $("feed").prepend(d); setTimeout(() => d.remove(), 4000); }
 let toastT = null;
 function showToast(text, color) { const t = $("toast"); t.textContent = text; t.style.color = color || "#fff"; t.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove("on"), 1800); }
@@ -651,8 +683,8 @@ function tick(dt) {
 
 // ---------------------------------------------------------------- start
 $("controls").innerHTML = touch
-  ? "Left side: move · Right side: drag to look · Tap the buttons to punch, use moves, dash and block"
-  : "<b>WASD</b> move · <b>Space</b> jump · <b>Click</b> punch (4-hit combo) · <b>1 2 3 4</b> moves · <b>R</b> ultimate · <b>G</b> domain expansion · <b>Q</b> dash (hold A / D to dodge sideways) · <b>F</b> block · <b>Shift</b> Shift Lock · <b>Right-drag</b> or <b>arrow keys</b> look · <b>Wheel</b> zoom";
+  ? "Left side: move · Right side: drag to look · Tap the buttons to punch, use moves, dash and block · 💬 to chat"
+  : "<b>WASD</b> move · <b>Space</b> jump · <b>Click</b> punch (4-hit combo) · <b>1 2 3 4</b> moves · <b>R</b> ultimate · <b>G</b> domain expansion · <b>Q</b> dash (hold A / D to dodge sideways) · <b>F</b> block · <b>Shift</b> Shift Lock · <b>Right-drag</b> or <b>arrow keys</b> look · <b>Wheel</b> zoom · <b>T</b> chat";
 if (touch) document.body.classList.add("touch");
 buildMenu();
 openMenu("");

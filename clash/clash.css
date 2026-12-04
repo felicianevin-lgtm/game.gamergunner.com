@@ -118,3 +118,17 @@ body.touch #hp { position: absolute; left: 50%; transform: translateX(-50%); top
 #srv input { width: 140px; text-align: center; letter-spacing: 0.15em; }
 #srv form button { background: #ffd25a; font-weight: 800; cursor: pointer; }
 #online b { color: #ffd25a; letter-spacing: 0.1em; }
+
+/* chat (T) */
+#chat { position: absolute; left: 12px; bottom: 150px; width: min(360px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#chat.open { pointer-events: auto; }
+#chatLog { max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+#chatLog div { background: rgba(8, 8, 20, 0.62); padding: 4px 9px; border-radius: 8px; align-self: flex-start; max-width: 100%; overflow-wrap: anywhere; transition: opacity 0.6s; }
+#chatLog div.me b { color: #7fe3ff; }
+#chatLog div b { color: #ffd25a; }
+#chatLog div.sys { color: #aab; font-size: 12px; }
+#chatLog div.old { opacity: 0; }
+#chatForm { display: flex; gap: 6px; }
+#chatForm.hidden { display: none; }
+#chatIn { flex: 1; min-width: 0; font: inherit; font-size: 15px; padding: 8px 10px; border-radius: 10px; border: 2px solid #6a5cff; background: rgba(8, 8, 20, 0.85); color: #fff; }
+#chatForm button { border-radius: 10px; padding: 8px 12px; font-weight: 800; background: #6a5cff; border: 0; color: #fff; }
