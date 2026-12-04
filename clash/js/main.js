@@ -4,7 +4,7 @@
 // Each game moves its own fighter and decides its own hits (moves.js); the player who gets hit takes the damage.
 import * as THREE from "/create/vendor/three.module.js";
 import { joinLive, newCode } from "/create/js/net.js";
-import { FIGHTERS, FIGHTER_IDS, buildFighter, animateFighter, fighterPicture } from "./fighters.js";
+import { FIGHTERS, FIGHTER_IDS, buildFighter, animateFighter, fighterPicture, domLabel } from "./fighters.js";
 import { buildArena } from "./arena.js";
 import { castMove, castData, hitFx, fwdOf, aimTarget, burst, wave } from "./moves.js";
 import { sfx, unlockSound } from "./sfx.js";
@@ -93,6 +93,7 @@ const G = {
     if (!me || caster === me || me.pos.distanceTo(pos) < 70) { const b = $("black"); b.classList.remove("on"); void b.offsetWidth; b.classList.add("on"); }
     if (caster === me) cine = { t: 1.1, total: 1.1 };
     for (const f of [me, ...bots]) if (f && f !== caster && !f.dead && Math.hypot(f.pos.x - pos.x, f.pos.z - pos.z) < 24) {
+      if (f.char === "zero") { if (f === me) setTimeout(() => showToast("Zero Energy: the domain can't find you!", "#c6ff3a"), 900); continue; }
       f.trapT = secs; f.trapC = pos.clone();
       if (f === me) setTimeout(() => showToast("You're trapped in the domain!", color), 900);
     }
@@ -113,8 +114,8 @@ function dealHit(caster, target, hit) {
   if (!target || target.dead) return;
   const h = { ...hit, dmg: Math.round(hit.dmg * (caster.dmgMul || 1) * (caster.kind === "bot" ? 0.6 : 1) * 10) / 10 };
   if (target.kind === "remote") {
-    if (target.infinity > 0 && !h.ub) { floatText(target.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); return; } // (their Infinity Wall is up)
-    send({ k: "hit", to: target.id, dmg: h.dmg, kb: h.kb, rag: h.rag, stun: h.stun, slow: h.slow, frz: h.frz, set: h.set, ub: h.ub, fx: h.fx });
+    if (target.infinity > 0 && !h.ub && caster.char !== "zero") { floatText(target.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); return; } // (their Infinity Wall is up)
+    send({ k: "hit", to: target.id, dmg: h.dmg, kb: h.kb, rag: h.rag, stun: h.stun, slow: h.slow, frz: h.frz, set: h.set, ub: h.ub, nul: h.nul, pierce: h.pierce, bl: h.bl, fx: h.fx });
     if (h.fx !== "") hitFx(G, target.pos, h.fx || "hit");
     if (h.dmg >= 1) floatText(target.pos.clone().add(V(0, 5, 0)), String(Math.round(h.dmg)), "#ffffff", 0.8);
   } else applyHit(target, h, caster);
@@ -124,28 +125,41 @@ function dealHit(caster, target, hit) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, Number(v) || 0));
 function applyHit(f, h, by) {
   if (f.dead || f.iframes > 0) return;
-  let dmg = clamp(h.dmg, 0, 80) * f.takeMul;
+  let dmg = clamp(h.dmg, 0, 80) * (h.pierce ? 1 : f.takeMul); // (pierce: damage reduction doesn't help)
   let kb = Array.isArray(h.kb) ? V(clamp(h.kb[0], -80, 80), clamp(h.kb[1], -80, 80), clamp(h.kb[2], -80, 80)) : V();
   let rag = clamp(h.rag, 0, 3), stun = clamp(h.stun, 0, 2);
-  if (f.infinity > 0 && !h.ub) { floatText(f.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); G.sound("block", f.pos); return; } // (Infinity Wall: nothing reaches you)
-  if (f.armor > 0) { dmg *= 0.5; kb.multiplyScalar(0.2); rag = 0; stun = 0; }
-  const blocked = f.block && !h.ub && by && (() => { const d = V(by.pos.x - f.pos.x, 0, by.pos.z - f.pos.z).normalize(); return d.dot(fwdOf(f.facing)) > 0.1; })();
-  if (blocked) { dmg *= 0.2; kb.multiplyScalar(0.25); rag = 0; stun = 0; G.sound("block", f.pos); floatText(f.pos.clone().add(V(0, 5, 0)), "BLOCKED", "#9fd0ff", 0.8); }
+  const zeroHit = by && by.char === "zero"; // (Zero has no energy: barriers don't notice him)
+  if (f.infinity > 0 && !h.ub && !zeroHit) { floatText(f.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); G.sound("block", f.pos); return; } // (Infinity Wall: nothing reaches you)
+  if (h.nul && (f.infinity > 0 || f.armor > 0 || f.block || f.lockT > 0 || f.meteor)) { // (Null Fang: shields, guards and buffs break, casts get interrupted)
+    f.infinity = 0; f.armor = 0; f.block = false; f.lockT = 0; f.poseT = 0; f.meteor = false; f.dashT = 0;
+    floatText(f.pos.clone().add(V(0, 6, 0)), "NULLIFIED", "#b77cff", 1);
+  }
+  if (f.armor > 0 && !h.pierce) { dmg *= 0.5; kb.multiplyScalar(0.2); rag = 0; stun = 0; }
+  const blocked = f.block && !h.ub && by && (() => { const d = V(by.pos.x - f.pos.x, 0, by.pos.z - f.pos.z).normalize(); return d.dot(fwdOf(f.facing)) > (f.char === "zero" ? -0.4 : 0.1); })(); // (Zero's reflexes: he blocks from the sides too)
+  if (blocked) { dmg *= f.char === "zero" ? 0.1 : 0.2; kb.multiplyScalar(0.25); rag = 0; stun = 0; G.sound("block", f.pos); floatText(f.pos.clone().add(V(0, 5, 0)), "BLOCKED", "#9fd0ff", 0.8); }
   else if (h.fx !== "") hitFx(G, f.pos, h.fx || "hit");
   f.hp = Math.max(0, f.hp - dmg); f.hurtT = 0;
   if (!blocked && (f === me || by === me)) impact({ ...h, dmg, rag });
   f.lastBy = by ? { id: by.kind === "remote" ? by.id : 0, name: by.name, me: by === me } : null;
-  if (f.titan > 0) { kb.multiplyScalar(0.4); rag = 0; }
+  if (f.titan > 0 && !h.pierce) { kb.multiplyScalar(0.4); rag = 0; }
+  const resist = f.char === "zero" ? 0.5 : 1; // (Zero shakes off stuns + slows twice as fast)
+  stun *= resist;
   if (h.set) { f.vel.x = kb.x; f.vel.z = kb.z; f.vel.y = Math.max(f.vel.y, kb.y); } else f.vel.add(kb);
   if (kb.y > 0.5) f.grounded = false;
   if (stun) f.stun = Math.max(f.stun, stun);
-  if (h.slow) f.slow = Math.max(f.slow, clamp(h.slow, 0, 2));
-  if (h.frz) f.frz = Math.max(f.frz, clamp(h.frz, 0, 2.5));
+  if (h.slow) f.slow = Math.max(f.slow, clamp(h.slow, 0, 2) * resist);
+  if (h.frz) f.frz = Math.max(f.frz, clamp(h.frz, 0, 2.5) * resist);
+  if (h.bl && f === me) blind(clamp(h.bl, 0, 3) * resist);
   if (rag) { f.rag = Math.max(f.rag, rag); f.ragging = true; f.dashT = 0; f.lockT = 0; f.poseT = 0; f.meteor = false; f.block = false; }
   if (f === me) { if (!blocked) { floatText(f.pos.clone().add(V(0, 5, 0)), "-" + Math.round(dmg), "#ff5a5a", 0.9); $("hurt").classList.remove("on"); void $("hurt").offsetWidth; $("hurt").classList.add("on"); } }
   else if (by === me && dmg >= 1) floatText(f.pos.clone().add(V(0, 5, 0)), String(Math.round(dmg)), "#ffffff", 0.8);
   if (f.hp <= 0) die(f);
 }
+// blinded by flies: the screen goes dark with buzzing specks, then clears
+const blindEl = Object.assign(document.createElement("div"), { id: "blind" });
+document.body.appendChild(blindEl);
+let blindTimer = 0;
+function blind(secs) { if (!secs) return; blindEl.style.transition = "opacity 0.15s"; blindEl.style.opacity = "1"; clearTimeout(blindTimer); blindTimer = setTimeout(() => { blindEl.style.transition = "opacity 0.8s"; blindEl.style.opacity = "0"; }, secs * 1000); showToast("🪰 Blinded by the swarm!", "#c6ff3a"); }
 function die(f) {
   if (f.dead) return;
   f.dead = true; f.hp = 0; f.ragging = true; f.rag = Math.max(f.rag, 1); f.deadT = 0; f.block = false;
@@ -242,7 +256,7 @@ function cast(f, key) {
   const mv = FIGHTERS[f.char].moves.find((m) => m.key === key);
   if (!mv) return false;
   if (mv.ult) { if (f.ult < 100) { if (f === me) showToast("Ultimate is charging: " + Math.floor(f.ult) + "%", "#aaa"); return false; } f.ult = 0; f.dom = Math.min(100, f.dom + DOM_PER_ULT); }
-  else if (mv.dom) { if (f.dom < 100) { if (f === me) showToast((f.char === "rook" ? "Awakening" : "Domain") + " is charging: " + Math.floor(f.dom) + "%", "#aaa"); return false; } if (f.titan > 0) return false; f.dom = 0; }
+  else if (mv.dom) { if (f.dom < 100) { if (f === me) showToast(domLabel(f.char).charAt(0) + domLabel(f.char).slice(1).toLowerCase() + " is charging: " + Math.floor(f.dom) + "%", "#aaa"); return false; } if (f.titan > 0) return false; f.dom = 0; }
   else { if (f.cds[key] > 0) return false; f.cds[key] = mv.cd; }
   if (f.kind === "bot" || !shiftLock) faceNearest(f, 45);
   const data = castData(G, f, key);
@@ -329,7 +343,7 @@ function refreshOnline() {
 // ---------------------------------------------------------------- practice bots (only when you're alone)
 function botThink(b, dt) {
   const input = { move: V(), jump: false, face: null };
-  if (b.dead) { b.deadT += dt; if (b.deadT > 4) { const n = makeFighter("bot", b.id, b.name, FIGHTER_IDS[(Math.random() * 4) | 0]); removeFighter(b); bots[bots.indexOf(b)] = n; placeNear(n); } return input; }
+  if (b.dead) { b.deadT += dt; if (b.deadT > 4) { const n = makeFighter("bot", b.id, b.name, FIGHTER_IDS[(Math.random() * FIGHTER_IDS.length) | 0]); removeFighter(b); bots[bots.indexOf(b)] = n; placeNear(n); } return input; }
   const t = me && !me.dead && me.char ? me : null;
   b.think = (b.think || 0) - dt;
   if (!t) return input;
@@ -433,7 +447,7 @@ function buildSlots() {
   const F = FIGHTERS[me.char];
   $("slots").innerHTML = SLOTS.map((s) => {
     const mv = F.moves.find((m) => m.key === s.k) || null, name = mv ? mv.name : s.name, icon = mv ? mv.icon : s.icon;
-    const tag = mv && mv.ult ? '<em class="tagu">ULTIMATE</em>' : mv && mv.dom ? '<em class="tagd">' + (me.char === "rook" ? "AWAKEN" : "DOMAIN") + "</em>" : "";
+    const tag = mv && mv.ult ? '<em class="tagu">ULTIMATE</em>' : mv && mv.dom ? '<em class="tagd">' + domLabel(me.char) + "</em>" : "";
     return '<button type="button" class="slot' + (mv && (mv.ult || mv.dom) ? " big" : "") + '" data-k="' + s.k + '" title="' + esc(mv ? mv.desc : name) + '">' + tag +
       '<span class="key">' + (mv ? s.k.toUpperCase() : s.key) + '</span><span class="ico">' + icon + '</span><span class="nm">' + esc(name) + "</span>" +
       '<span class="cd"></span><span class="cdt"></span>' + (mv && (mv.ult || mv.dom) ? '<span class="meter"><i></i></span><span class="pct"></span>' : "") + "</button>";
@@ -568,7 +582,7 @@ function buildMenu() {
     const F = FIGHTERS[id];
     return '<button type="button" class="card" data-id="' + id + '" style="--c:' + F.color + ";--b1:" + F.bg[0] + ";--b2:" + F.bg[1] + '">' +
       '<span class="pic"><img alt="" src="' + fighterPicture(id, 360, 420) + '"></span><span class="who"><b>' + esc(F.name) + "</b><small>" + esc(F.title) + "</small></span>" +
-      '<span class="mv">' + F.moves.map((m) => '<span title="' + esc(m.desc) + '"><kbd>' + m.key.toUpperCase() + "</kbd>" + m.icon + " " + esc(m.name) + (m.ult ? " <em>ULT</em>" : m.dom ? " <em>" + (id === "rook" ? "AWAKEN" : "DOMAIN") + "</em>" : "") + "</span>").join("") + "</span></button>";
+      '<span class="mv">' + F.moves.map((m) => '<span title="' + esc(m.desc) + '"><kbd>' + m.key.toUpperCase() + "</kbd>" + m.icon + " " + esc(m.name) + (m.ult ? " <em>ULT</em>" : m.dom ? " <em>" + domLabel(id) + "</em>" : "") + "</span>").join("") + "</span>" + (F.passive ? '<span class="psv">⭐ ' + esc(F.passive) + "</span>" : "") + "</button>";
   }).join("");
   $("cards").querySelectorAll(".card").forEach((c) => (c.onclick = () => { unlockSound(); sfx("pick"); spawn(c.dataset.id); }));
 }

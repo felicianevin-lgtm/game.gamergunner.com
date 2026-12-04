@@ -52,7 +52,21 @@ export const FIGHTERS = {
       { key: "g", name: "Shadow Garden", icon: "🌑", dom: true, desc: "DOMAIN EXPANSION: the floor turns to shadow, everyone inside is trapped, your moves recharge twice as fast" },
     ],
   },
+  zero: {
+    name: "Zero", title: "The Sorcerer Killer", color: "#c6ff3a", bg: ["#0b0f06", "#3c5a12"], domLabel: "FINISHER",
+    passive: "ZERO ENERGY: aimed moves can't lock onto you, domains can't trap or hit you, your hits go through shields. Quick reflexes: wider blocks, debuffs wear off twice as fast",
+    look: { skin: "#e8c4a4", hair: "#0d0d10", hairStyle: "messy", coat: "#121214", trim: "#0a0a0a", pants: "#d9d9d4", shoes: "#0b0b0b", eyes: "#2f8f4e", extra: "worm", short: true, wide: 1.05 },
+    moves: [
+      { key: "1", name: "Null Fang", icon: "🗡️", cd: 5, desc: "A lightning-fast dagger stab: breaks blocks and shields, cancels buffs and interrupts casts" },
+      { key: "2", name: "Endless Chain", icon: "⛓️", cd: 8, desc: "Fire the dagger on a long chain: it stabs the first enemy and yanks you right to them (or to a wall)" },
+      { key: "3", name: "Swarm Step", icon: "🪰", cd: 9, desc: "A fly swarm blinds everyone around you while you flash-step behind the nearest enemy and strike" },
+      { key: "4", name: "Rubble Kick", icon: "🪨", cd: 7, desc: "Kick up the ground: a shotgun spray of rocks" },
+      { key: "r", name: "Storm Staff", icon: "🥢", ult: true, desc: "ULTIMATE: spin a red three-section staff that smashes everyone around you, then one huge knockback swing" },
+      { key: "g", name: "Severing Edge", icon: "⚔️", dom: true, desc: "FINISHER: draw the soul-cutting katana and slice through enemies: ignores armor, blocks and damage reduction" },
+    ],
+  },
 };
+export const domLabel = (id) => (FIGHTERS[id] && FIGHTERS[id].domLabel) || (id === "rook" ? "AWAKEN" : "DOMAIN");
 export const FIGHTER_IDS = Object.keys(FIGHTERS);
 
 // ---------------------------------------------------------------- looks (cel shading + outlines, like an anime)
@@ -94,14 +108,25 @@ export function buildFighter(id) {
   part(torso, cap(0.64, 0.55), L.coat, 0, 1.12, 0).scale.set(1.08 * W, 1, 0.66); // chest
   for (const s of [-1, 1]) part(torso, sph(0.36), L.coat, s * 0.78 * W, 1.62, 0).scale.set(1, 0.85, 0.9); // shoulders
   const belt = part(torso, new THREE.CylinderGeometry(0.66, 0.66, 0.17, 20), L.trim, 0, 0.5, 0, false, 0.02); belt.scale.set(1.04 * W, 1, 0.68);
-  if (L.extra !== "wraps") part(torso, box(0.12, 1.15, 0.05), L.trim, 0, 1.12, 0.43, false, 0); // zip
+  if (L.extra !== "wraps" && !L.short) part(torso, box(0.12, 1.15, 0.05), L.trim, 0, 1.12, 0.43, false, 0); // zip
+  if (L.extra === "worm") { // a cloth sash knotted at the hip + the purple storage worm coiled across the chest like a bandolier
+    for (const [x, rz] of [[0.42, 0.15], [0.55, 0.35]]) part(torso, box(0.16, 0.75, 0.06), L.trim, x, 0.12, 0.42, false, 0.08).rotation.z = rz;
+    const wormM = "#7a3fb0", n = 26;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, s = part(torso, sph(0.17 + 0.03 * Math.sin(i * 1.7)), i % 2 ? wormM : "#6a3399", Math.cos(a) * 0.82, 1.12 + Math.cos(a) * 0.62, Math.sin(a) * 0.5, false, 0.05);
+      s.scale.set(1, 0.85, 1);
+    }
+    const wh = part(torso, sph(0.27), wormM, 0.62, 1.68, 0.34); wh.scale.set(1, 0.8, 1.2); // its head, peeking over the shoulder
+    for (const ex of [-0.1, 0.1]) { const e = new THREE.Mesh(sph(0.05), toon("#ffe14a", true)); e.position.set(ex, 0.12, 0.22); wh.add(e); }
+    const wm = new THREE.Mesh(box(0.2, 0.04, 0.03), toon("#2a0d3a", true)); wm.position.set(0, -0.05, 0.3); wh.add(wm);
+  }
   if (id === "nova") { const c = part(torso, new THREE.CylinderGeometry(0.5, 0.58, 0.55, 18, 1, true), L.coat, 0, 1.98, 0); c.material.side = THREE.DoubleSide; part(torso, new THREE.TorusGeometry(0.5, 0.05, 6, 20), L.trim, 0, 2.25, 0, false, 0).rotation.x = Math.PI / 2; }
   if (L.extra === "scarf") { part(torso, new THREE.TorusGeometry(0.42, 0.2, 8, 18), L.trim, 0, 1.92, 0).rotation.x = Math.PI / 2; }
   if (id === "rend") for (const s of [-1, 1]) { const p = part(torso, sph(0.42), "#2a0c10", s * 0.82, 1.78, 0); p.scale.set(1, 0.6, 1); for (let i = 0; i < 3; i++) { const sp = part(p, new THREE.ConeGeometry(0.1, 0.45, 6), "#ff3b4e", s * 0.15 * i - s * 0.1, 0.45, -0.1 + i * 0.1, true); sp.rotation.z = s * -0.4; } }
   if (id === "rook") part(torso, new THREE.TorusGeometry(0.56, 0.07, 6, 20), "#1b1b1b", 0, 1.55, 0, false, 0).rotation.x = Math.PI / 2;
   // coat tails (they flow back when moving)
   const tails = [];
-  if (id !== "rook") for (const s of [-1, 1]) {
+  if (id !== "rook" && !L.short) for (const s of [-1, 1]) {
     const t = pivot(torso, s * 0.32, 0.45, -0.28);
     part(t, box(0.6 * W, 1.6, 0.08), L.coat, 0, -0.8, 0, false, 0.08);
     part(t, box(0.62 * W, 0.08, 0.1), L.trim, 0, -1.58, 0, false, 0);
@@ -118,8 +143,9 @@ export function buildFighter(id) {
     const e = new THREE.Mesh(sph(0.15), white); e.scale.set(1, 1.15, 0.35); e.position.set(s * 0.22, 0.02, 0.53); head.add(e);
     const i = new THREE.Mesh(sph(0.09), iris); i.scale.set(1, 1.3, 0.4); i.position.set(s * 0.22, 0.0, 0.58); head.add(i);
     const p = new THREE.Mesh(sph(0.04), dark); p.scale.set(1, 1.3, 0.4); p.position.set(s * 0.22, 0.0, 0.6); head.add(p);
-    const b = new THREE.Mesh(box(0.26, 0.05, 0.04), dark); b.position.set(s * 0.22, 0.24, 0.55); b.rotation.z = s * (id === "rend" || id === "rook" ? 0.25 : -0.08); head.add(b);
+    const b = new THREE.Mesh(box(0.26, id === "zero" ? 0.028 : 0.05, 0.04), dark); b.position.set(s * 0.22, 0.24, 0.55); b.rotation.z = s * (id === "rend" || id === "rook" || id === "zero" ? 0.25 : -0.08); head.add(b);
   }
+  if (id === "zero") { const sc = new THREE.Mesh(box(0.025, 0.13, 0.02), toon("#a86a5c", true)); sc.position.set(-0.14, -0.31, 0.56); sc.rotation.z = 0.5; head.add(sc); } // (the little scar at the corner of his mouth)
   if (L.extra === "visor") { const v = new THREE.Mesh(new THREE.CylinderGeometry(0.61, 0.61, 0.24, 24, 1, true, -1.3, 2.6), toon("#7fe8ff", true)); v.position.y = 0.04; v.material.side = THREE.DoubleSide; head.add(v); }
   const mouth = new THREE.Mesh(box(0.2, 0.035, 0.03), dark); mouth.position.set(0, -0.3, 0.55); head.add(mouth);
   if (id === "rend") for (const s of [-1, 1]) { const m = new THREE.Mesh(box(0.05, 0.25, 0.03), dark); m.position.set(s * 0.42, -0.12, 0.42); m.rotation.y = s * 0.6; head.add(m); }
@@ -130,8 +156,9 @@ export function buildFighter(id) {
     part(head, sph(0.6), H, 0, -0.05, -0.18).scale.set(1.05, 0.9, 0.8); // back
     const spikes = L.hairStyle === "swept" ? [[-0.35, 0.72, 0.25, 0.7, 0.3], [-0.1, 0.85, 0.3, 0.3, 0.35], [0.2, 0.82, 0.25, -0.3, 0.3], [0.42, 0.66, 0.15, -0.8, 0.25], [0, 0.8, -0.35, 0, -0.4], [-0.3, 0.7, -0.3, 0.6, -0.4], [0.3, 0.7, -0.3, -0.6, -0.4]] :
       L.hairStyle === "spikes" ? [[-0.42, 0.75, 0.05, 0.75, 0], [-0.16, 0.92, 0.12, 0.25, 0.15], [0.14, 0.92, 0.05, -0.25, 0.1], [0.42, 0.75, 0, -0.75, 0], [0, 0.85, -0.35, 0, -0.5], [-0.3, 0.75, -0.3, 0.5, -0.5], [0.3, 0.75, -0.3, -0.5, -0.5]] :
+      L.hairStyle === "messy" ? [[-0.4, 0.62, 0.12, 1.0, 0.2], [-0.14, 0.76, 0.18, 0.4, 0.35], [0.16, 0.74, 0.14, -0.45, 0.3], [0.42, 0.6, 0.05, -1.05, 0.1], [0, 0.72, -0.36, 0.1, -0.6], [-0.34, 0.62, -0.3, 0.75, -0.55], [0.34, 0.6, -0.3, -0.8, -0.55], [-0.6, 0.05, 0.02, 2.75, 0], [0.6, 0.05, 0.02, -2.75, 0], [-0.5, 0.1, -0.3, 2.6, -0.3], [0.5, 0.1, -0.3, -2.6, -0.3]] :
       [[-0.45, 0.8, 0.05, 0.9, 0.1], [-0.18, 0.98, -0.05, 0.3, 0], [0.18, 0.98, 0.05, -0.3, 0.1], [0.45, 0.8, -0.05, -0.9, 0], [0, 0.9, -0.4, 0, -0.6], [0.3, 0.7, 0.35, -0.5, 0.5], [-0.32, 0.75, -0.35, 0.6, -0.5], [0.32, 0.75, -0.35, -0.6, -0.5]];
-    for (const [x, y, z, rz, rx] of spikes) { const c = part(head, new THREE.ConeGeometry(0.24, 0.85, 6), H, x, y, z, false, 0.05); c.rotation.set(rx, 0, rz); }
+    for (const [x, y, z, rz, rx] of spikes) { const c = part(head, new THREE.ConeGeometry(0.24, 0.85, 6), H, x, y, z, false, 0.05); c.rotation.set(rx, 0, rz); if (L.hairStyle === "messy") c.scale.set(1.1, 0.5, 1.1); }
     // bangs over the forehead
     for (const s of [-1, 0, 1]) { const b = part(head, new THREE.ConeGeometry(0.15, 0.5, 5), H, s * 0.22, 0.32, 0.5, false, 0.05); b.rotation.set(2.6, 0, s * 0.3); }
   }
@@ -140,10 +167,11 @@ export function buildFighter(id) {
   const arms = [];
   for (const s of [-1, 1]) {
     const a = pivot(torso, s * (0.86 * W), 1.6, 0);
-    part(a, cap(0.21 * W, 0.55), L.coat, 0, -0.45, 0);
+    part(a, cap(0.21 * W, 0.55), L.short ? L.skin : L.coat, 0, -0.45, 0);
+    if (L.short) part(a, new THREE.CylinderGeometry(0.27 * W, 0.25 * W, 0.42, 14), L.coat, 0, -0.12, 0); // (short sleeve)
     const fore = pivot(a, 0, -0.92, 0);
-    part(fore, cap(0.19 * W, 0.5), L.extra === "wraps" ? L.skin : L.coat, 0, -0.38, 0);
-    part(fore, new THREE.CylinderGeometry(0.22 * W, 0.22 * W, 0.1, 14), L.trim, 0, -0.62, 0, false, 0); // cuff
+    part(fore, cap(0.19 * W, 0.5), L.extra === "wraps" || L.short ? L.skin : L.coat, 0, -0.38, 0);
+    if (!L.short) part(fore, new THREE.CylinderGeometry(0.22 * W, 0.22 * W, 0.1, 14), L.trim, 0, -0.62, 0, false, 0); // cuff
     part(fore, sph(0.24 * W), L.extra === "wraps" ? "#c8202a" : L.skin, 0, -0.88, 0); // fist
     arms.push({ a, fore });
   }
@@ -151,9 +179,11 @@ export function buildFighter(id) {
   const legs = [];
   for (const s of [-1, 1]) {
     const l = pivot(body, s * 0.3 * W, -0.12, 0);
-    part(l, cap(0.26 * W, 0.6), L.pants, 0, -0.5, 0);
+    const bag = L.short ? 1.3 : 1; // (baggy martial-arts trousers)
+    part(l, cap(0.26 * W * bag, 0.6), L.pants, 0, -0.5, 0);
     const shin = pivot(l, 0, -1.02, 0);
-    part(shin, cap(0.23 * W, 0.55), L.pants, 0, -0.4, 0);
+    part(shin, cap(0.23 * W * bag, 0.55), L.pants, 0, -0.4, 0);
+    if (L.short) part(shin, new THREE.CylinderGeometry(0.2, 0.2, 0.14, 12), L.trim, 0, -0.72, 0, false, 0.04); // (tied at the ankle)
     const shoe = part(shin, cap(0.22 * W, 0.4), L.shoes, 0, -0.93, 0.12); shoe.rotation.x = Math.PI / 2; shoe.scale.set(1.1, 1, 0.75);
     legs.push({ l, shin });
   }
@@ -239,7 +269,7 @@ export function fighterPicture(id, w, h) {
   const rim = new THREE.DirectionalLight(F.color, 3); rim.position.set(-4, 3, -5); scene.add(rim);
   const g = buildFighter(id);
   g.rotation.y = 0.45;
-  const pose = { nova: "point", rend: "sweep", rook: "flex", shade: "sign" }[id];
+  const pose = { nova: "point", rend: "sweep", rook: "flex", shade: "sign", zero: "point" }[id];
   for (let i = 0; i < 40; i++) animateFighter(g, { mode: "idle", speed: 0, pose }, 0.05);
   scene.add(g);
   const cam = new THREE.PerspectiveCamera(32, w / h, 0.1, 100);
