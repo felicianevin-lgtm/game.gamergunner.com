@@ -1157,7 +1157,7 @@ function tick(dt) {
         if (G.hold.t >= A.E.hold) { G.hold = null; A.E.done(); }
       } else if (h) { h.t = Math.max(0, h.t - dt * 0.5); }
     } else { G.hold = null; if (eTap && A.E && !G.race) A.E.fn(); }
-    if (IN.pressed("KeyT") && A.T && !G.race) A.T.fn();
+    if (IN.pressed("KeyT")) { if (A.T && !G.race) A.T.fn(); else UI.chat(); } // (T = hitch / wheelie / door when that shows on screen, otherwise the chat)
     if (IN.pressed("KeyQ") && !G.race) { if (G.placing && A.Q) A.Q.fn(); else useItem(); }
     if (IN.pressed("KeyV")) toggleFP();
     if (IN.pressed("KeyX") && !G.race && !c) cycleItem();
@@ -1693,6 +1693,7 @@ async function boot() {
       if (k === "Escape") { if (G.mode === "map") UI.closeMap(); else if (G.mode === "side" || G.mode === "modal") UI.close(); }
       if ((k === "KeyM") && (G.mode === "play" || G.mode === "race" || G.mode === "map")) UI.map();
       if ((k === "KeyP" || k === "Tab") && (G.mode === "play" || G.mode === "race")) UI.phone();
+      if (k === "Enter" && (G.mode === "play" || G.mode === "race")) setTimeout(() => UI.chat(), 0); // (Enter always opens the chat)
     },
   });
   $("bPhone").addEventListener("click", () => { audio(); UI.phone(); });
