@@ -42,6 +42,7 @@ function makeFighter(kind, id, name, char) {
 function setChar(f, char) {
   if (f.g) scene.remove(f.g);
   f.char = char;
+  f.dmgMul = char === "zero" ? 1.2 : 1; // (Zero's raw strength: everything he does hits 20% harder, punches too)
   f.g = buildFighter(char);
   f.g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   scene.add(f.g);

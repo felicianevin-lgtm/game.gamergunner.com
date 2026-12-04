@@ -54,15 +54,15 @@ export const FIGHTERS = {
   },
   zero: {
     name: "Zero", title: "The Sorcerer Killer", color: "#c6ff3a", bg: ["#0b0f06", "#3c5a12"], domLabel: "FINISHER",
-    passive: "ZERO ENERGY: aimed moves can't lock onto you, domains can't trap or hit you, your hits go through shields. Quick reflexes: wider blocks, debuffs wear off twice as fast",
+    passive: "RAW POWER: everything you do hits 20% harder. ZERO ENERGY: aimed moves can't lock onto you, domains can't trap or hit you, your hits go through shields. Quick reflexes: wider blocks, debuffs wear off twice as fast",
     look: { skin: "#e8c4a4", hair: "#0d0d10", hairStyle: "messy", coat: "#121214", trim: "#0a0a0a", pants: "#d9d9d4", shoes: "#0b0b0b", eyes: "#2f8f4e", extra: "worm", short: true, wide: 1.05 },
     moves: [
-      { key: "1", name: "Null Fang", icon: "🗡️", cd: 5, desc: "A lightning-fast dagger stab: breaks blocks and shields, cancels buffs and interrupts casts" },
-      { key: "2", name: "Endless Chain", icon: "⛓️", cd: 8, desc: "Fire the dagger on a long chain: it stabs the first enemy and yanks you right to them (or to a wall)" },
+      { key: "1", name: "Null Fang", icon: "🗡️", cd: 5, desc: "Three lightning-fast dagger stabs right in front of you: they break blocks and shields, cancel buffs and interrupt casts" },
+      { key: "2", name: "Endless Chain", icon: "⛓️", cd: 8, desc: "Fire the dagger on a long chain: it stabs the first enemy and drags them back to you. Hit a wall and it pulls YOU there" },
       { key: "3", name: "Swarm Step", icon: "🪰", cd: 9, desc: "A fly swarm blinds everyone around you while you flash-step behind the nearest enemy and strike" },
       { key: "4", name: "Rubble Kick", icon: "🪨", cd: 7, desc: "Kick up the ground: a shotgun spray of rocks" },
       { key: "r", name: "Storm Staff", icon: "🥢", ult: true, desc: "ULTIMATE: spin a red three-section staff that smashes everyone around you, then one huge knockback swing" },
-      { key: "g", name: "Severing Edge", icon: "⚔️", dom: true, desc: "FINISHER: draw the soul-cutting katana and slice through enemies: ignores armor, blocks and damage reduction" },
+      { key: "g", name: "Severing Edge", icon: "⚔️", dom: true, desc: "FINISHER: draw the soul-cutting katana and one huge cut rips down a long line in front of you: ignores armor, blocks and damage reduction" },
     ],
   },
 };

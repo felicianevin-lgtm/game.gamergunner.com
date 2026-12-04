@@ -311,18 +311,17 @@ export function castMove(G, caster, key, data, owner) {
   }
 
   // ===== ZERO (no energy at all: everything is a weapon pulled out of the worm) =====
-  if (M === "zero1") { // Null Fang: a lunging dagger stab that breaks guards + shields and cancels buffs
-    pose("point", 0.3); G.sound("dash", p0); hold(G, caster, dagger(), 0.45);
-    if (owner) { caster.dashT = 0.12; caster.dashV = fwd.clone().multiplyScalar(48); caster.lockT = 0.25; }
-    let done = false;
-    effect(G, 0.35, (dt, age) => {
-      if (done) return;
-      const at = caster.pos.clone().addScaledVector(fwdOf(caster.facing), 1.6);
-      const t = owner ? targetsNear(G, caster, at, 2.4)[0] : null;
-      if (!t && age < 0.2) return; // (keeps checking all through the lunge)
-      done = true;
-      slashLine(G, at.clone().add(V(0, 2.8, 0)), 0x9b5ae0, 4, 0.2);
-      if (t) { caster.dashT = 0; G.hit(caster, t, { dmg: 11, stun: 0.6, kb: [fwd.x * 10, 3, fwd.z * 10], ub: 1, nul: 1, fx: "null" }); }
+  if (M === "zero1") { // Null Fang: three dagger stabs right where you stand; they break guards + shields and cancel buffs
+    pose("point", 0.5); hold(G, caster, dagger(), 0.6);
+    if (owner) caster.lockT = 0.45;
+    let n = 0;
+    effect(G, 0.5, (dt, age) => {
+      while (n < 3 && age > n * 0.13) {
+        n++; G.sound(n === 3 ? "hit" : "swing", p0); caster.punchT = 0.001; caster.punchSide = 1;
+        const at = caster.pos.clone().addScaledVector(fwdOf(caster.facing), 2.4);
+        slashLine(G, at.clone().add(V(0, 2.8, 0)), 0x9b5ae0, n === 3 ? 6 : 3.5, 0.2);
+        if (owner) for (const t of targetsNear(G, caster, at, 2.6)) G.hit(caster, t, n < 3 ? { dmg: 7, stun: 0.5, kb: [fwd.x * 2, 0, fwd.z * 2], ub: 1, nul: 1, fx: "null" } : { dmg: 12, stun: 0.3, kb: [fwd.x * 16, 5, fwd.z * 16], rag: 0.5, ub: 1, nul: 1, fx: "null" });
+      }
     });
     return;
   }
@@ -338,9 +337,13 @@ export function castMove(G, caster, key, data, owner) {
         if (owner) {
           const t = targetsNear(G, caster, at.clone().setY(at.y - 2.5), 1.8)[0];
           if (t || G.arena.inside(at) || at.distanceTo(p0) > 42) {
-            st.out = false; st.stuck = t ? "foe" : G.arena.inside(at) ? "wall" : null;
-            if (t) G.hit(caster, t, { dmg: 9, stun: 0.8, kb: [0, 2, 0], fx: "hit" });
-            if (st.stuck) { const goal = t ? t.pos.clone().addScaledVector(fwd, -2.4) : at.clone().addScaledVector(fwd, -2).setY(caster.pos.y), to = dashTo(G, caster.pos, goal), dist = to.distanceTo(caster.pos); caster.dashT = Math.min(0.5, dist / 80); caster.dashV = V(to.x - caster.pos.x, 0, to.z - caster.pos.z).normalize().multiplyScalar(80); caster.lockT = caster.dashT + 0.1; caster.iframes = Math.max(caster.iframes, caster.dashT); }
+            st.out = false; st.stuck = !t && G.arena.inside(at) ? "wall" : null; // (a wall: it pulls YOU there; anything else reels back in)
+            if (t) { // (stabbed: the chain drags THEM back to you)
+              const to = V(caster.pos.x - t.pos.x, 0, caster.pos.z - t.pos.z), dist = Math.max(0, to.length() - 3);
+              to.normalize().multiplyScalar(Math.min(70, dist / 0.42));
+              G.hit(caster, t, { dmg: 16, kb: [to.x, 12, to.z], set: 1, rag: 0.45, stun: 0.8, fx: "hit" });
+            }
+            if (st.stuck === "wall") { const goal = at.clone().addScaledVector(fwd, -2).setY(caster.pos.y), to = dashTo(G, caster.pos, goal), dist = to.distanceTo(caster.pos); caster.dashT = Math.min(0.5, dist / 80); caster.dashV = V(to.x - caster.pos.x, 0, to.z - caster.pos.z).normalize().multiplyScalar(80); caster.lockT = caster.dashT + 0.1; caster.iframes = Math.max(caster.iframes, caster.dashT); }
             G.pop(caster, data.f, at); e.pop(at);
           }
         }
@@ -350,7 +353,7 @@ export function castMove(G, caster, key, data, owner) {
       const len = from.distanceTo(at); chain.scale.set(0.12, 0.12, Math.max(0.01, len)); chain.position.copy(from).lerp(at, 0.5); chain.lookAt(at);
       if (!st.out && st.stuck && caster.pos.distanceTo(at) < 4 && age > 0.3) return false;
     }, [tip, chain]));
-    e.pop = (p) => { st.out = false; if (!owner) st.stuck = "x"; const q = V(...(p.toArray ? p.toArray() : p)); at.copy(q); burst(G, q, 0xd8dde6, 8, 8, 0.3, 0.25); G.sound("hit", q); };
+    e.pop = (p) => { st.out = false; const q = V(...(p.toArray ? p.toArray() : p)); at.copy(q); burst(G, q, 0xd8dde6, 8, 8, 0.3, 0.25); G.sound("hit", q); };
     return;
   }
   if (M === "zero3") { // Swarm Step: a fly swarm blinds everyone around, you flash-step behind the nearest enemy and strike
@@ -362,7 +365,7 @@ export function castMove(G, caster, key, data, owner) {
       for (const f of flies) { const u = f.userData; u.a += u.s * dt; f.position.set(p0.x + Math.cos(u.a) * u.r, p0.y + u.y + Math.sin(age * 9 + u.a) * 0.4, p0.z + Math.sin(u.a) * u.r); }
       fog.material.opacity = 0.45 * Math.min(1, age * 4) * (age > 2.4 ? (3 - age) / 0.6 : 1);
     }, [...flies, fog]);
-    if (owner) for (const t of targetsNear(G, caster, p0, 7)) G.hit(caster, t, { dmg: 4, slow: 1.5, bl: 2.5, fx: "" });
+    if (owner) for (const t of targetsNear(G, caster, p0, 7)) G.hit(caster, t, { dmg: 6, slow: 1.5, bl: 2.5, fx: "" });
     const e = keyed(effect(G, 0.6, () => !e.ended));
     e.pop = (p) => { e.ended = true; const q = V(...(p.toArray ? p.toArray() : p)); afterimages(G, p0, q); burst(G, q.clone().add(V(0, 2.5, 0)), 0xc6ff3a, 10, 8, 0.35, 0.25); };
     if (owner) {
@@ -372,7 +375,7 @@ export function castMove(G, caster, key, data, owner) {
       else to = dashTo(G, caster.pos, caster.pos.clone().addScaledVector(fwd, 16));
       caster.pos.copy(to); G.arena.collide(caster.pos, 0.9, 5, true); caster.vel.set(0, 0, 0); caster.iframes = Math.max(caster.iframes, 0.3);
       G.pop(caster, data.f, caster.pos); e.pop(caster.pos.clone());
-      if (t) { caster.punchT = 0.01; caster.punchSide = 1; const dir = fwdOf(caster.facing); G.hit(caster, t, { dmg: 12, kb: [dir.x * 24, 8, dir.z * 24], rag: 0.8, fx: "big" }); }
+      if (t) { caster.punchT = 0.01; caster.punchSide = 1; const dir = fwdOf(caster.facing); G.hit(caster, t, { dmg: 18, kb: [dir.x * 24, 8, dir.z * 24], rag: 0.8, fx: "big" }); }
     }
     return;
   }
@@ -382,8 +385,8 @@ export function castMove(G, caster, key, data, owner) {
     const foot = p0.clone().addScaledVector(fwd, 1.5).add(V(0, 1, 0));
     wave(G, p0.clone().addScaledVector(fwd, 1.5), 0xb9a98a, 0.5, 5, 0.35); burst(G, foot, 0x8a7a62, 10, 6, 0.4, 0.4);
     const rocks = [];
-    for (let i = 0; i < 9; i++) {
-      const dir = fwd.clone().applyAxisAngle(V(0, 1, 0), (i / 8 - 0.5) * 1.0 + (Math.random() - 0.5) * 0.1).add(V(0, 0.08 + Math.random() * 0.12, 0)).normalize();
+    for (let i = 0; i < 11; i++) {
+      const dir = fwd.clone().applyAxisAngle(V(0, 1, 0), (i / 10 - 0.5) * 1.0 + (Math.random() - 0.5) * 0.1).add(V(0, 0.08 + Math.random() * 0.12, 0)).normalize();
       const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + Math.random() * 0.25, 0), toon("#8a8579")); m.position.copy(foot); G.scene.add(m);
       rocks.push({ m, dir, sp: 55 + Math.random() * 12, alive: true });
     }
@@ -391,7 +394,7 @@ export function castMove(G, caster, key, data, owner) {
       for (const r of rocks) {
         if (!r.alive) continue;
         r.m.position.addScaledVector(r.dir, r.sp * dt); r.m.rotation.x += dt * 12; r.m.rotation.y += dt * 9;
-        if (owner) { const t = targetsNear(G, caster, r.m.position.clone().setY(r.m.position.y - 2), 1.5)[0]; if (t) { r.alive = false; r.m.visible = false; G.hit(caster, t, { dmg: 4, stun: 0.2, kb: [r.dir.x * 8, 3, r.dir.z * 8], fx: "hit" }); } }
+        if (owner) { const t = targetsNear(G, caster, r.m.position.clone().setY(r.m.position.y - 2), 1.5)[0]; if (t) { r.alive = false; r.m.visible = false; G.hit(caster, t, { dmg: 6, stun: 0.25, kb: [r.dir.x * 8, 3, r.dir.z * 8], fx: "hit" }); } }
         if (G.arena.inside(r.m.position)) { r.alive = false; r.m.visible = false; burst(G, r.m.position, 0x8a7a62, 4, 5, 0.3, 0.3); }
       }
     }, rocks.map((r) => r.m));
@@ -411,38 +414,34 @@ export function castMove(G, caster, key, data, owner) {
       if (Math.random() < 0.5) burst(G, segs[2].position, 0xff5a40, 1, 4, 0.25, 0.3);
       if (age < 1.3) {
         if (Math.random() < 0.15) G.sound("swing", c);
-        if (owner) { st.tick = (st.tick ?? 0.1) - dt; if (st.tick <= 0) { st.tick = 0.3; for (const t of targetsNear(G, caster, caster.pos, 7.5)) G.hit(caster, t, { dmg: 6, stun: 0.45, kb: away(caster.pos, t.pos, 6, 4), fx: "big" }); } }
+        if (owner) { st.tick = (st.tick ?? 0.1) - dt; if (st.tick <= 0) { st.tick = 0.3; for (const t of targetsNear(G, caster, caster.pos, 7.5)) G.hit(caster, t, { dmg: 8, stun: 0.45, kb: away(caster.pos, t.pos, 6, 4), fx: "big" }); } }
       } else if (!st.slam) {
         st.slam = true; const at = caster.pos.clone();
         wave(G, at, 0xff3b3b, 1, 13, 0.5); wave(G, at, 0xffffff, 1, 9, 0.35); boom(G, at.clone().add(V(0, 2, 0)), 0xff5a40, 6, 0.4); G.shake(1.3, at); G.sound("boom", at);
-        if (owner) for (const t of targetsNear(G, caster, at, 11)) G.hit(caster, t, { dmg: 24, kb: away(at, t.pos, 42, 22), rag: 2, ub: 1, fx: "big" });
+        if (owner) for (const t of targetsNear(G, caster, at, 11)) G.hit(caster, t, { dmg: 28, kb: away(at, t.pos, 42, 22), rag: 2, ub: 1, fx: "big" });
       }
     }, [...segs, ...links]);
     return;
   }
-  if (M === "zerog") { // Severing Edge (FINISHER): the soul-cutting katana slices through everything in its path
-    pose("point", 1.2); G.banner("FINISHER", "Severing Edge", "#c6ff3a"); G.sound("domain", p0); G.cine(caster, 0.8); hold(G, caster, katana(), 1.4);
-    if (owner) caster.lockT = 1.2;
-    const e = keyed(effect(G, 1.4, () => !e.ended));
-    e.pop = (p) => {
-      e.ended = true; const q = V(...(p.toArray ? p.toArray() : p));
-      afterimages(G, p0, q, 0xe8eef7, 7); G.sound("crescent", q); G.shake(1.2, q);
-      let n = 0;
-      effect(G, 0.7, (dt, age) => { while (n < 6 && age > n * 0.1) { n++; slashLine(G, p0.clone().lerp(q, Math.random()).add(V((Math.random() - 0.5) * 3, 1.5 + Math.random() * 3, (Math.random() - 0.5) * 3)), n % 2 ? 0xc6ff3a : 0xffffff, 9, 0.25); G.sound("slash", q); } });
-    };
-    if (owner) {
-      effect(G, 0.4, (dt, age) => {
-        if (age < 0.35 || e.ended) return;
-        const t = aimTarget(G, caster, 28, Math.PI), from = caster.pos.clone();
-        const dir = t ? V(t.pos.x - from.x, 0, t.pos.z - from.z).normalize() : fwd.clone();
-        const to = dashTo(G, from, t ? t.pos.clone().addScaledVector(dir, 3) : from.clone().addScaledVector(fwd, 18));
-        const hitList = alongLine(G, caster, from, to, 3.2);
-        caster.pos.copy(to); G.arena.collide(caster.pos, 0.9, 5, true); caster.vel.set(0, 0, 0); caster.iframes = Math.max(caster.iframes, 0.6); caster.facing = Math.atan2(-dir.x, -dir.z);
-        G.pop(caster, data.f, caster.pos); e.pop(caster.pos.clone());
-        for (const tg of hitList) for (let i = 0; i < 5; i++) setTimeout(() => { if (!tg.dead) G.hit(caster, tg, i < 4 ? { dmg: 8, stun: 0.4, ub: 1, pierce: 1, fx: "slash" } : { dmg: 12, kb: [dir.x * 20, 18, dir.z * 20], rag: 2.2, ub: 1, pierce: 1, fx: "big" }); }, 60 + i * 110);
-        return false;
-      });
-    }
+  if (M === "zerog") { // Severing Edge (FINISHER): he stays put, draws the soul-cutting katana and one huge cut rips down a long line in front
+    pose("point", 1.2); G.banner("FINISHER", "Severing Edge", "#c6ff3a"); G.sound("domain", p0); G.cine(caster, 0.8); hold(G, caster, katana(), 1.3);
+    if (owner) caster.lockT = 1.0;
+    const from = p0.clone(), to = dashTo(G, from, from.clone().addScaledVector(fwd, 34)), mid = from.clone().lerp(to, 0.5), len = from.distanceTo(to);
+    const guide = new THREE.Mesh(CUBE, mat(0xc6ff3a, 0, true)); guide.scale.set(0.15, 0.05, len); guide.position.copy(mid).setY(mid.y + 0.15); guide.rotation.y = d; G.scene.add(guide);
+    const cut = new THREE.Mesh(CUBE, mat(0xffffff, 0, true)); cut.scale.set(0.35, 5, len); cut.position.copy(mid).setY(mid.y + 2.7); cut.rotation.y = d; G.scene.add(cut);
+    let n = 0, fired = false;
+    effect(G, 1.4, (dt, age) => {
+      if (age < 0.5) { guide.material.opacity = age * 1.6; guide.scale.x = 0.15 + age * 2; return; } // (a line marks where the cut will land)
+      if (!fired) {
+        fired = true; guide.material.opacity = 0; G.sound("crescent", mid); G.shake(1.3, mid); wave(G, to, 0xc6ff3a, 1, 8, 0.4); G.text(mid, "SEVERED", "#c6ff3a", 1.2);
+        if (owner) for (const tg of alongLine(G, caster, from, to, 3.5)) {
+          const dir = V(tg.pos.x - from.x, 0, tg.pos.z - from.z).normalize();
+          for (let i = 0; i < 5; i++) setTimeout(() => { if (!tg.dead) G.hit(caster, tg, i < 4 ? { dmg: 10, stun: 0.4, ub: 1, pierce: 1, fx: "slash" } : { dmg: 16, kb: [dir.x * 22, 18, dir.z * 22], rag: 2.2, ub: 1, pierce: 1, fx: "big" }); }, 40 + i * 110);
+        }
+      }
+      cut.material.opacity = Math.max(0, 1 - (age - 0.5) / 0.5);
+      while (n < 8 && age > 0.5 + n * 0.07) { n++; slashLine(G, from.clone().lerp(to, Math.random()).add(V((Math.random() - 0.5) * 3, 1.5 + Math.random() * 3, (Math.random() - 0.5) * 3)), n % 2 ? 0xc6ff3a : 0xffffff, 9, 0.25); G.sound("slash", mid); }
+    }, [guide, cut]);
     return;
   }
 
