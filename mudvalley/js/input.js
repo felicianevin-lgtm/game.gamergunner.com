@@ -9,7 +9,7 @@ let blockKeys = () => false;
 export const ACTIONS = [
   ["KeyW", "Gas / walk forward"], ["KeyS", "Brake / back up"], ["KeyA", "Steer / walk left"], ["KeyD", "Steer / walk right"],
   ["Space", "Jump / handbrake"], ["ShiftLeft", "Run"], ["KeyE", "Use / talk / open"], ["KeyF", "Get in / out"],
-  ["KeyT", "Chat (or hitch / wheelie / close door when it shows)"], ["KeyQ", "Use your item"], ["KeyX", "Switch item"], ["KeyH", "Horn"],
+  ["KeyT", "Hitch / wheelie / close door"], ["KeyQ", "Use your item"], ["KeyX", "Switch item"], ["KeyH", "Horn"],
   ["KeyG", "Siren / plane landing gear"], ["KeyR", "Reset your ride"], ["KeyB", "Mower blades"], ["KeyJ", "Winch"], ["KeyL", "Lights"], ["KeyN", "Radio"], ["KeyM", "Map"], ["KeyP", "Phone"], ["KeyV", "First person view"],
   ["ArrowLeft", "Camera left"], ["ArrowRight", "Camera right"], ["ArrowUp", "Camera up"], ["ArrowDown", "Camera down"],
 ];

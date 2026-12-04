@@ -410,7 +410,6 @@ function phone(view = "home") {
       <div class="btns"><button type="button" class="small" data-a="devLock">🔒 Lock the dev menu</button></div>`;
   }
   modal(html, "phone");
-  if (view === "messages") { const i = document.getElementById("mpText"); if (i) i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onAct("send"); } else if (e.key === "Escape") { e.preventDefault(); close(); } }); }
   if (view === "dev" && !devOpen()) { const i = document.getElementById("devCode"); if (i) { i.focus(); i.addEventListener("keydown", (e) => { if (e.key === "Enter") onAct("devUnlock"); }); } }
   onAct = (a, val) => {
     if (a === "rebind") {
@@ -734,9 +733,7 @@ function intro() {
   onAct = (a) => { if (a === "go") { S.intro = true; save(); close(); GM.setWaypoint({ x: PLACES.jobs.x, z: PLACES.jobs.z, name: "the Job Center" }); H.banner("MUD VALLEY", "Follow the purple arrow to the Job Center!"); } };
 }
 
-// T / Enter: open the chat (the phone's Messages, with the typing box ready). Enter sends, Esc closes.
-function chat() { phone("messages"); const l = $("msgList"); if (l) l.scrollTop = l.scrollHeight; setTimeout(() => { const i = $("mpText"); if (i) i.focus(); }, 60); }
-export const UI = { chat, clothes: clothesShop, camp: campShop, close, dealer, customs, house, parts, builder, jobs: jobsPanel, raceInfo, raceResults, phone, map, closeMap, intro, gear, blasters, bait, police, hideout, mpChanged, pawn };
+export const UI = { clothes: clothesShop, camp: campShop, close, dealer, customs, house, parts, builder, jobs: jobsPanel, raceInfo, raceResults, phone, map, closeMap, intro, gear, blasters, bait, police, hideout, mpChanged, pawn };
 export function initMenus(game) {
   GM = game; wire();
   $("mapClose").addEventListener("click", () => { SFX.click(); closeMap(); });
