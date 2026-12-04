@@ -498,6 +498,15 @@ const chatEl = document.createElement("div"); chatEl.id = "chat";
 chatEl.innerHTML = '<div id="chatLog"></div><form id="chatForm" class="hidden"><input id="chatIn" maxlength="80" autocomplete="off" placeholder="Say something… (Enter to send, Esc to close)"><button type="submit">Send</button></form>';
 $("hud").appendChild(chatEl);
 const chatBtn = document.createElement("button"); chatBtn.type = "button"; chatBtn.textContent = "💬 Chat (T)"; chatBtn.onclick = () => openChat(); $("topR").prepend(chatBtn);
+// hide the chat: takes it off your screen (no messages pop up, T won't open it) until you show it again. Remembered.
+let chatHidden = false; try { chatHidden = localStorage.getItem("clash_chat_off") === "1"; } catch {}
+const hideBtn = document.createElement("button"); hideBtn.type = "button"; hideBtn.onclick = () => setChatHidden(!chatHidden); chatBtn.after(hideBtn);
+function setChatHidden(h) {
+  chatHidden = h; if (h && chatOpen) closeChat();
+  chatEl.classList.toggle("hidden", h); chatBtn.classList.toggle("hidden", h);
+  hideBtn.textContent = h ? "💬 Show chat" : "🙈 Hide chat"; hideBtn.blur();
+  try { localStorage.setItem("clash_chat_off", h ? "1" : "0"); } catch {}
+}
 let chatOpen = false, chatLastSend = 0;
 function addChat(who, text, mine) {
   const d = document.createElement("div"); d.className = mine ? "me" : who ? "" : "sys";
@@ -509,6 +518,7 @@ function chatFade() { const now = Date.now(); for (const d of $("chatLog").child
 setInterval(chatFade, 1000);
 function openChat() {
   if (menuOpen) return;
+  if (chatHidden) { showToast("Chat is hidden. Click 💬 Show chat to turn it back on", "#aab"); return; }
   chatOpen = true; keys.clear(); $("chatForm").classList.remove("hidden"); chatEl.classList.add("open"); chatFade();
   setTimeout(() => $("chatIn").focus(), 0);
 }
@@ -521,6 +531,7 @@ $("chatForm").onsubmit = (e) => {
   if (Date.now() - chatLastSend < 1500) { addChat("", "Slow down a little!"); return; }
   chatLastSend = Date.now(); net.send({ t: "chat", m: text.slice(0, 80) }); $("chatIn").value = "";
 };
+setChatHidden(chatHidden);
 $("chatIn").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeChat(); } });
 function feedNote(text) { const d = document.createElement("div"); d.className = "note"; d.textContent = text; $("feed").prepend(d); setTimeout(() => d.remove(), 4000); }
 let toastT = null;
