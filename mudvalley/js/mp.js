@@ -271,7 +271,7 @@ export class MP {
       if (p.car) {
         // how their ride is tipped: wheelies (around the back wheel), nose up / down, leaning, flips + spins
         const ta = p.ta || ZERO4, A = p.a || (p.a = [0, 0, 0, 0]);
-        for (let i = 0; i < 4; i++) { let d = ta[i] - A[i]; if (i === 1) d = Math.atan2(Math.sin(d), Math.cos(d)); A[i] += d * k; } // (roll: the short way round, for barrel rolls)
+        for (let i = 0; i < 4; i++) { let d = ta[i] - A[i]; if (i <= 1) d = Math.atan2(Math.sin(d), Math.cos(d)); A[i] += d * k; } // (nose + roll: the short way round, for loops + barrel rolls)
         const wa = A[2], rz = wa < 0 ? p.car.frontZ || 0 : p.car.rearZ || 0; // (negative = a stoppie, around the front wheel)
         p.car.root.position.set(p.x + Math.sin(p.r) * rz * (1 - Math.cos(wa)), p.y + 0.06 - rz * Math.sin(wa), p.z + Math.cos(p.r) * rz * (1 - Math.cos(wa)));
         p.car.root.rotation.set(A[0], p.r + A[3], A[1], "YXZ");

@@ -73,7 +73,10 @@ export function stepPlane(b, inp, dt) {
     if (lift < 1) pr -= (1 - lift) * 1.1; // (too slow: a stall, the nose drops)
     const alt = b.y - fl(b.x, b.z);
     if (b.y > FLY.ceiling && pr > -0.3) pr = Math.min(pr, -0.35 * (b.y - FLY.ceiling) / 20 - 0.1); // (the sky ends up here)
-    b.pitch = clamp(b.pitch + pr * dt, -1.45, 1.45);
+    b.pitch += pr * dt;
+    // loops: past straight up (or straight down) the plane is now heading the other way, upside down. Same pose,
+    // written as: turned around + rolled over, so the nose keeps going round
+    if (b.pitch > Math.PI / 2 || b.pitch < -Math.PI / 2) { b.pitch = (b.pitch > 0 ? Math.PI : -Math.PI) - b.pitch; b.yaw = wrap(b.yaw + Math.PI); b.roll = wrap(b.roll + Math.PI); }
     // A / D roll the plane (keep holding = a barrel roll). It STAYS rolled: level it out yourself. Banking turns
     // you a little, pulling up while banked turns you hard, the arrow keys turn the nose gently (the rudder)
     if (Math.abs(st) > 0.05) b.roll = wrap(b.roll + st * FLY.rollRate * dt);
