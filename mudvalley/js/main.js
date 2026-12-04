@@ -330,8 +330,9 @@ function blowUp(c) {
   if (c.airport) { c.airport.awayT = 0; }
 }
 // a friend's ride blew up near you (mp.js): same blast, but nothing of yours is in it
-function friendBoom(x, y, z, big) {
+function friendBoom(x, y, z, big, id) {
   explode(x, y, z, big);
+  if (G.ride && G.ride === id) { die("💥 The ride you were in blew up!"); return; }
   const me = mapPos(), d = Math.hypot(me.x - x, me.z - z); G.shake = Math.max(G.shake, d < 40 * big ? 1 : 0.3);
   if (!mine() && !inside() && !G.ride && d < DMG.blast * big && Math.abs(G.me.w.y - y) < 6) die("💥 You were standing too close to the explosion!");
   for (const o of [...G.CARS.values()]) { if (o.on || o.wreck) continue; const e = Math.hypot(o.b.x - x, o.b.z - z); if (e < 10 * big) hurtCar(o, 18 + 50 * (1 - e / (10 * big))); }
@@ -344,7 +345,7 @@ function burnTick(dt) {
     else if ((c.s.dmg || 0) >= DMG.fire) { c.s.dmg += DMG.burn * dt; if (c.s.dmg >= 100) blowUp(c); }
     c.stage = stageOf(c.s.dmg || 0, c.wreck);
     // planes nobody is flying (you jumped out!) keep going... nose down, until they hit something
-    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { thr: -0.4, steer: 0, yaw: 0.3, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
+    if (c !== mine() && c.b.air && isPlane(c)) { stepPlane(c.b, { w: 0.4, s: 0, steer: 0, yaw: 0.3, hand: false }, dt); if (c.b.crash) hurtCar(c, c.b.crash > 10 ? 100 : c.b.crash * 3, c.b.crash > 10); }
     else if (c !== mine() && c.wreck && c.b.air) { const b = c.b; b.vy -= 24 * dt; b.y += b.vy * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.yaw += b.yawRate * dt; const g = groundAt(b.x, b.z); if (b.y <= g) { b.y = g; b.air = false; b.vy = 0; b.vx = b.vz = 0; } }
   }
 }
@@ -393,9 +394,9 @@ function planeEffects(c, b, inp, dt) {
   if (b.flood > 0.5) { G.hint = "💦 The plane is sinking! Get out!"; G.hintT = 0.3; }
   const alt = Math.max(0, Math.round(b.alt || 0)), lift = (sp - v.stall * 0.75) / (v.stall * 0.5);
   if (c.wreck) G.planeHint = null;
-  else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph to take off · A/D or ←/→ steer · S brake" : "✈️ Keep holding W to pull up!";
-  else G.planeHint = "✈️ " + alt + " m up · W climb · S dive · A/D roll (hold = barrel roll) · ←/→ turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
-  if (b.air && lift < 0.6 && !c.wreck) { G.hint = "⚠️ STALL! Too slow: let go of W and dive (S) to speed up!"; G.hintT = 0.3; }
+  else if (!b.air) G.planeHint = sp < v.takeoff ? "✈️ Hold W to race down the runway: " + Math.round(sp * 2.237) + " / " + Math.round(v.takeoff * 2.237) + " mph, then hold W + S to lift off · A/D or ←/→ steer · S brake" : "✈️ Fast enough! Hold W + S to lift off!";
+  else G.planeHint = "✈️ " + alt + " m up · S pull up · W nose down · A/D roll (level it yourself!) · ←/→ turn · Space = slow down" + (b.edgeTurn ? " · turning back (end of the map)" : "");
+  if (b.air && lift < 0.6 && !c.wreck) { G.hint = "⚠️ STALL! Too slow: push the nose down (W) to speed up!"; G.hintT = 0.3; }
   if (c.wreck) { engine(false); return; }
   const k = Math.min(1, sp / top);
   engine(true, 0.18 + k * 0.55 + Math.abs(inp.thr) * 0.15 + (inp.hand ? -0.1 : 0.1), 0.6 + Math.abs(inp.thr) * 0.4, b.t.engine, 0, 0);
@@ -552,7 +553,7 @@ function actions() {
     if (best && best.wreck) out.F = { text: "🔥 Burnt wreck (a tow truck is coming for it)", warn: true, fn: () => SFX.nope() };
     else if (best && best.b.flipped) out.F = { text: "It’s flipped over! Push it back on its wheels first (hold E)", warn: true, fn: () => SFX.nope() };
     else if (best) out.F = { text: (best.airport && airfield.atHome(best) ? "✈️ Steal the " : isPlane(best) ? "✈️ Fly the " : "Drive ") + vehicleById(best.s.id).name, fn: () => enterCar(best) };
-    else if (mp && mp.on && !inside()) { const fr = mp.rideNear(me.x, me.z); if (fr) out.F = { text: "Hop in with " + fr.n + " 🚗", fn: () => startRide(fr) }; }
+    else if (mp && mp.on && !inside()) { const fr = mp.rideNear(me.x, me.z); if (fr) out.F = { text: "Hop in with " + fr.n + (fr.car && fr.car.plane ? " ✈️" : " 🚗"), fn: () => startRide(fr) }; }
   }
   // T: hitch / unhitch trailers (and tow-job cars)
   if (c && (c.m.hitch || BEDS[c.s.id])) {
@@ -672,12 +673,14 @@ function placeCamp() {
   H.toast(campItem(P.id).icon + " " + campItem(P.id).name + " is set up!", campItem(P.id).tent ? "Walk up to it and press E to sleep in it." : "", "good", 2400);
 }
 // riding along in a friend's ride (mp.js): you sit in the other seat, they drive
-function startRide(fr) { G.ride = fr.id; SFX.door(); H.toast("🚗 You hopped in with " + fr.n + "!", "F = get out", "good", 2500); }
+function startRide(fr) { G.ride = fr.id; SFX.door(); const pl = !!(fr.car && fr.car.plane); H.toast((pl ? "✈️ You're riding in " + fr.n + "'s plane!" : "🚗 You hopped in with " + fr.n + "!"), pl ? "F = jump out (a parachute opens up high)" : "F = get out", "good", 3000); }
 function endRide(out) {
   const p = mp && mp.players.get(G.ride); G.ride = 0; G.me.p.root.scale.setScalar(1);
   const w = G.me.w;
   if (p && p.x !== undefined) { const yaw = p.r, side = (p.car ? p.car.wid / 2 : 1) + 1.2; w.x = p.x - Math.cos(yaw) * side; w.z = p.z + Math.sin(yaw) * side; }
   w.y = groundAt(w.x, w.z); w.vx = w.vz = w.vy = 0; if (out) SFX.door();
+  // jumping out of a friend's plane up in the sky: the parachute
+  if (!G.dead && p && p.car && p.car.plane && p.y !== undefined && p.y - groundAt(p.x, p.z) > 6) { w.x = p.x - Math.sin(p.r) * 3; w.z = p.z - Math.cos(p.r) * 3; w.y = p.y - 2.5; w.air = true; G.chute = { t: 0 }; chuteModel().visible = true; H.toast("🪂 You jumped! Parachute open!", "Steer with W A S D.", "", 3000); }
 }
 // your camp (camp.js): sleep in your tent, roast marshmallows...
 function campAction(e) {
@@ -1144,8 +1147,11 @@ function tick(dt) {
   // driving
   if (c) {
     const inp = blocked || raceLock || G.dead ? { thr: 0, steer: 0, hand: true } : IN.drive();
-    if (isPlane(c)) inp.yaw = blocked || G.dead ? 0 : IN.arrowLook().x; // (in a plane the arrow keys turn the nose, not the camera)
-    if (c.wreck && isPlane(c)) { inp.thr = -1; inp.steer = 0.4; inp.hand = false; } // (a burning plane spirals down)
+    if (isPlane(c)) { // (planes read W and S on their own: both together = lift off. The arrow keys turn the nose, not the camera)
+      const on = !(blocked || raceLock || G.dead);
+      inp.w = on && (IN.isHeld("KeyW") || inp.thr > 0.3) ? 1 : 0; inp.s = on && (IN.isHeld("KeyS") || inp.thr < -0.3) ? 1 : 0; inp.yaw = on ? IN.arrowLook().x : 0;
+    }
+    if (c.wreck && isPlane(c)) { inp.w = 1; inp.s = 0; inp.steer = 0.4; inp.hand = false; } // (a burning plane spirals down)
     inp.wheelie = G.wheelieTap; G.wheelieTap = false;
     if (G.kick && G.kick.c === c) { inp.thr = 0; inp.wheelie = false; kickTick(c, dt); } else if (G.kick) G.kick = null;
     if (G.mode === "side" && G.panel === "customs") { c.b.vx = c.b.vz = 0; c.b.x += (36 - c.b.x) * 0.2; c.b.z += (-40 - c.b.z) * 0.2; c.b.yaw += dt * 0.35; } // (spinning on the turntable)
@@ -1411,6 +1417,7 @@ function updateCamera(dt) {
     if (sp > 1.5) cam.yaw += wrap(goal - cam.yaw) * Math.min(1, dt * (1.2 + sp * 0.08));
     cam.pitch += ((tw ? 0.4 : 0.28) - cam.pitch) * Math.min(1, dt * 0.8);
   }
+  if (!c && G.ride && mp && mp.on) { const fr = mp.players.get(G.ride); if (fr && fr.car) { dist = (4.5 + fr.car.len * (fr.car.plane ? 0.95 : 1.05)) * cam.zoom; if (!dragging) cam.yaw += wrap((fr.r || 0) - cam.yaw) * Math.min(1, dt * 2); } }
   if (inside()) dist = 3.6 * Math.min(1.2, cam.zoom);
   if (c && c.m.plane) { dist *= c.m.len > 20 ? 0.85 : 1.15; if (!dragging && G.mode !== "side") { cam.yaw += wrap(c.b.yaw - cam.yaw) * Math.min(1, dt * 2.2); cam.pitch += ((c.b.air ? 0.22 : 0.3) - cam.pitch) * Math.min(1, dt * 1.5); } }
   let tx = t.x, ty = t.y + (c ? 1.2 + (c.m.liftY || 0) + (c.m.plane ? c.m.len * 0.08 : 0) : 1.4), tz = t.z;
@@ -1636,7 +1643,7 @@ async function boot() {
     pin(who, x, z) { G.pins.push({ x, z, name: who }); if (G.pins.length > 5) G.pins.shift(); GAME.setWaypoint({ x, z, name: who + "’s pin 📍" }); },
     changed() { UI.mpChanged && UI.mpChanged(); $("bPhone").classList.toggle("dot", mp.unread > 0); },
     zapped: (p, k) => crime.zappedBy(p, k), shot: (p, x, w) => crime.friendShot(p, x, w),
-    boom: (x, y, z, big) => friendBoom(x, y, z, big), // (a friend's ride blew up)
+    boom: (x, y, z, big, id) => friendBoom(x, y, z, big, id), // (a friend's ride blew up)
     // a friend rammed you: your ride gets shoved (on foot you just stumble)
     bumped(p, vx, vz) {
       const c = mine(); const sp = Math.hypot(vx, vz);
@@ -1702,7 +1709,7 @@ const MV = {
   teleport(x, z, yaw = 0) { teleportMe(x, z, yaw); },
   input: null,
   // drive with a fixed input for n steps (headless tests)
-  drive(thr, steer, n = 60, hand = false) { const c = mine(); if (!c) return "on foot"; for (let i = 0; i < n; i++) { const pl = isPlane(c), b = pl ? stepPlane(c.b, { thr, steer, hand }, DT) : stepCar(c.b, { thr, steer, hand }, DT); if (pl) planeEffects(c, b, { thr, steer, hand }, DT); else carEffects(c, b, { thr, steer, hand }, DT); carVsStuff(c.b); for (const t of G.TRS.values()) stepTrailer(t, DT); if (G.tow) stepTrailer(G.tow, DT); jobs.update(DT); if (G.race) raceTick(DT); fx.update(DT); G.time += DT; } return MV.state; },
+  drive(thr, steer, n = 60, hand = false) { const c = mine(); if (!c) return "on foot"; for (let i = 0; i < n; i++) { const pl = isPlane(c), b = pl ? stepPlane(c.b, { w: Math.max(0, thr), s: Math.max(0, -thr), steer, hand }, DT) : stepCar(c.b, { thr, steer, hand }, DT); if (pl) planeEffects(c, b, { thr, steer, hand }, DT); else carEffects(c, b, { thr, steer, hand }, DT); carVsStuff(c.b); for (const t of G.TRS.values()) stepTrailer(t, DT); if (G.tow) stepTrailer(G.tow, DT); jobs.update(DT); if (G.race) raceTick(DT); fx.update(DT); G.time += DT; } return MV.state; },
   get airfield() { return airfield; }, hurt(pts) { hurtCar(mine(), pts); return mine() && mine().s.dmg; }, die(why = "test") { die(why); },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   render() { draw(DT); },

@@ -288,9 +288,18 @@ function noFlat(g) {
   if (keep.length === p.length) return g;
   const n = new THREE.BufferGeometry(); n.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3)); return n;
 }
+// each model file's version (version.json, tools/stamp-site.py): models/x.bin?v=<it>, so the browser never uses an old
+// saved copy of a model with the new code (that once drew the jumbo jet's old broken engines under the new ones)
+let MODELV = null;
+async function modelVersions() {
+  if (MODELV) return MODELV;
+  try { MODELV = (await (await fetch(new URL("../../version.json?t=" + Date.now(), import.meta.url), { cache: "no-store" })).json()).models || {}; } catch { MODELV = {}; }
+  return MODELV;
+}
 async function loadPacked(file) {
   {
-    const buf = await (await fetch(new URL("../models/" + file, import.meta.url))).arrayBuffer();
+    const mv = (await modelVersions())["mudvalley/models/" + file];
+    const buf = await (await fetch(new URL("../models/" + file + (mv ? "?v=" + mv : ""), import.meta.url))).arrayBuffer();
     const n = new DataView(buf).getUint32(0, true), hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), base = 4 + n;
     const out = { wheels: hdr.wheels, body: [], front: [], back: [], steerParts: [], axis: hdr.steer || null, colors: hdr.colors, paint: hdr.paint || [], tire: hdr.tire || [], hdr };
     // (the "steer" part: forks + handlebars, relative to the top of the steering axis. Tip it upright so it can turn

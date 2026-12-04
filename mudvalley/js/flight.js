@@ -1,8 +1,10 @@
 // MUD VALLEY RP: ✈️ airplanes + the Mud Valley Airfield (north-west of the valley, up the airport road).
 // The planes sit on the apron. Walk up and press F to steal one, taxi out onto the runway, hold W to speed up and
-// pull up into the sky. Kid-friendly arcade flying:
-//   W = nose up (climb), S = nose down (dive), A / D = roll (hold it for barrel rolls!), ← / → = turn the nose
-//   slowly left / right, Space = throttle back (slow down to land). Let go of everything and the plane levels itself out. Too slow = it stalls and the nose drops.
+// pull up into the sky. Flies like a real plane (well, an easy one):
+//   On the ground: W = gas, S = brake. Fast enough? Hold W + S together to pull up and lift off.
+//   In the air: S = pull the nose up, W = push it down (from the pilot's seat: upside down, S takes you DOWN),
+//   A / D = roll (it stays rolled: level it out yourself, or keep going for barrel rolls), banking turns you (pull
+//   up while banked to turn hard), ← / → = turn the nose gently, Space = throttle back. Too slow = a stall.
 //   Land gently (not too steep, wings level) on the runway or any flat field. Hit the ground hard = 💥.
 // Jump out in the air and a parachute opens. Planes left somewhere far away get flown back to the airfield.
 import * as THREE from "/create/vendor/three.module.js";
@@ -14,14 +16,14 @@ import { vehicleById, newCar, bakeGroup } from "./vehicles.js";
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const isPlane = (c) => !!(c && vehicleById(c.s.id).plane);
-export const FLY = { ceiling: 420, crashV: 7.5, pitchRate: 0.95, rollRate: 2.8, rudder: 0.5, gravity: 9.8, climb: 0.4, dive: 0.65 };
+export const FLY = { ceiling: 420, crashV: 7.5, pitchRate: 0.85, rollRate: 2.8, rudder: 0.5, gravity: 9.8 };
 
 // ---------------------------------------------------------------- one step of flying (or rolling on the ground)
-// inp = { thr: -1..1, steer: -1..1 (A / D: roll), yaw: -1..1 (arrow keys: turn the nose), hand: Space }. Sets b.crash = how hard you hit something (main.js turns it into damage)
+// inp = { w: 0..1 (W), s: 0..1 (S), steer: -1..1 (A / D: roll), yaw: -1..1 (arrow keys: turn the nose), hand: Space }. Sets b.crash = how hard you hit something (main.js turns it into damage)
 export function stepPlane(b, inp, dt) {
   const v = vehicleById(b.car.id), t = b.t, top = t.top, vTO = v.takeoff || 22, stall = v.stall || 15;
   b.hit = 0; b.land = 0; b.crash = 0; b.wa = 0; b.sa = 0; b.burn = false; b.mudD = 0; b.heat = 0; b.wheelie = false; b.stoppie = false;
-  const thr = inp.thr || 0, st = inp.steer || 0;
+  const W = inp.w || 0, Sk = inp.s || 0, st = inp.steer || 0;
   b.spd = b.spd || 0;
   const fl = (x, z) => { const g = groundAt(x, z); return g < WATER_Y ? WATER_Y : g; }; // (the water is a floor too)
   b.steer += (st - b.steer) * Math.min(1, dt * 5);
@@ -29,8 +31,8 @@ export function stepPlane(b, inp, dt) {
   if (!b.air) {
     // ---- on the ground: taxi like a car, then rush down the runway and pull up
     const wet = waterOver(b.x, b.z);
-    if (thr > 0.05) b.spd += t.acc * thr * Math.max(0.04, 1 - (b.spd / top) ** 2) * (wet ? 0.4 : 1) * dt;
-    else if (thr < -0.05) b.spd = b.spd > 0.5 ? b.spd - 13 * -thr * dt : Math.max(b.spd - 3 * -thr * dt, -3.5);
+    if (W > 0.05) b.spd += t.acc * W * Math.max(0.04, 1 - (b.spd / top) ** 2) * (wet ? 0.4 : 1) * dt;
+    else if (Sk > 0.05) b.spd = b.spd > 0.5 ? b.spd - 13 * Sk * dt : Math.max(b.spd - 3 * Sk * dt, -3.5); // (S alone = brake, then back up)
     else b.spd -= Math.sign(b.spd) * Math.min(Math.abs(b.spd), (wet ? 3 : 1.2) * dt);
     if (inp.hand) b.spd -= Math.sign(b.spd) * Math.min(Math.abs(b.spd), 11 * dt);
     const s = surfaceAt(b.x, b.z);
@@ -43,8 +45,8 @@ export function stepPlane(b, inp, dt) {
     const hF = fl(b.x + fx * len * 0.35, b.z + fz * len * 0.35), hB = fl(b.x - fx * len * 0.35, b.z - fz * len * 0.35);
     b.pitch += (Math.atan2(hF - hB, len * 0.7) - b.pitch) * Math.min(1, dt * 10);
     b.vx = fx * b.spd; b.vz = fz * b.spd; b.vy = 0;
-    // fast enough + holding W = lift off!
-    if (b.spd > vTO && thr > 0.3 && !wet) { b.air = true; b.airT = 0; b.pitch = Math.max(b.pitch, 0.1); b.vy = 2.5; b.y += 0.15; }
+    // fast enough + holding W and S (gas + pull up) = lift off!
+    if (b.spd > vTO && Sk > 0.3 && !wet) { b.air = true; b.airT = 0; b.pitch = Math.max(b.pitch, 0.1); b.vy = 2.5; b.y += 0.15; }
     // stopped on the water: the engine floods (main.js tows you out, like a car in the lake)
     b.flood = wet && Math.abs(b.spd) < 8 ? Math.min(1, (b.flood || 0) + dt * 0.7) : Math.max(0, (b.flood || 0) - dt);
     b.floodT = b.flood > 0.5 ? (b.floodT || 0) + dt : 0;
@@ -54,25 +56,24 @@ export function stepPlane(b, inp, dt) {
     const power = inp.hand ? 0.12 : 1, lift = clamp((b.spd - stall * 0.75) / (stall * 0.5), 0, 1);
     b.spd += (t.acc * 0.75 * power * Math.max(0, 1 - (b.spd / top) ** 2) - FLY.gravity * Math.sin(b.pitch) - (1 - power) * 0.08 * b.spd) * dt;
     b.spd = clamp(b.spd, 0, top * 1.45);
-    // pitch: W = up, S = down, hands off = it slowly levels out. Too slow = the nose drops (a stall)
-    // (W tips the nose up to a steady climb, S down into a dive: easy to fly, hard to stall by accident)
-    const want = thr > 0 ? thr * FLY.climb : thr * FLY.dive;
-    let pr = clamp((want - b.pitch) * 1.6, -FLY.pitchRate, FLY.pitchRate) * (0.35 + 0.65 * lift);
-    if (lift < 1) pr -= (1 - lift) * 1.1;
+    // S pulls the nose up, W pushes it down: from the PILOT's point of view. Rolled on your side, pulling turns you;
+    // upside down, pulling sends the nose toward the ground. Banked or upside down, the nose slowly sags too.
+    const q = (Sk - W) * FLY.pitchRate * (0.35 + 0.65 * lift), cr = Math.cos(b.roll), sr = Math.sin(b.roll);
+    let pr = q * cr - (1 - cr) * 0.18 * lift;
+    if (lift < 1) pr -= (1 - lift) * 1.1; // (too slow: a stall, the nose drops)
     const alt = b.y - fl(b.x, b.z);
     if (b.y > FLY.ceiling && pr > -0.3) pr = Math.min(pr, -0.35 * (b.y - FLY.ceiling) / 20 - 0.1); // (the sky ends up here)
-    b.pitch = clamp(b.pitch + pr * dt, -1.25, 1.2);
-    // A / D roll the plane (keep holding = a barrel roll). Let go and it rolls back level. Banking turns you,
-    // and the arrow keys turn the nose gently left / right (the rudder)
+    b.pitch = clamp(b.pitch + pr * dt, -1.45, 1.45);
+    // A / D roll the plane (keep holding = a barrel roll). It STAYS rolled: level it out yourself. Banking turns
+    // you a little, pulling up while banked turns you hard, the arrow keys turn the nose gently (the rudder)
     if (Math.abs(st) > 0.05) b.roll = wrap(b.roll + st * FLY.rollRate * dt);
-    else { b.roll = wrap(b.roll); b.roll -= b.roll * Math.min(1, dt * 1.6); }
-    b.yawRate = -Math.sin(b.roll) * t.turn * (0.4 + 0.6 * lift) - (inp.yaw || 0) * FLY.rudder;
+    b.yawRate = -q * sr - sr * t.turn * 0.35 * lift - (inp.yaw || 0) * FLY.rudder;
     b.yaw += b.yawRate * dt;
     // the fence around the valley: the plane turns itself around
     const edge = Math.max(Math.abs(b.x), Math.abs(b.z)) > EDGE - 90;
     b.edgeTurn = edge;
     if (edge) { const want = Math.atan2(-b.x, -b.z); b.yaw += clamp(wrap(want - b.yaw), -1, 1) * dt * 0.9; b.roll += (-Math.sign(wrap(want - b.yaw)) * 0.6 - b.roll) * Math.min(1, dt * 2); }
-    const hs = b.spd * Math.cos(b.pitch), sink = (1 - lift) * 9;
+    const hs = b.spd * Math.cos(b.pitch), sink = (1 - lift) * 9 + (1 - Math.max(0, cr)) * 3; // (on your side or upside down the wings don't hold you up)
     b.vx = Math.sin(b.yaw) * hs; b.vz = Math.cos(b.yaw) * hs;
     b.vy += (b.spd * Math.sin(b.pitch) - sink - b.vy) * Math.min(1, dt * 3);
     b.y += b.vy * dt;

@@ -35,7 +35,7 @@ function parkModel(it) {
   if (it.k === "p") return campItem(it.id) ? campModel(it.id, it.c) : null;
   return null;
 }
-const ZERO4 = [0, 0, 0, 0];
+const ZERO4 = [0, 0, 0, 0], SEAT = new THREE.Vector3();
 const tagText = (p) => (p.role === "cop" ? "👮 " : p.role === "robber" ? "🦹 " : "") + p.n + (p.role === "robber" && p.wanted ? " " + "★".repeat(p.wanted) : "");
 
 // a floating name tag
@@ -166,7 +166,7 @@ export class MP {
       if (stage) dress(p.car, STAGE_DMG[stage]);
       if (stage === 4) charModel(p.car);
       // it just blew up: BOOM where they are
-      if (stage === 4 && p.stage !== undefined && p.stage < 4 && p.x !== undefined && this.api.boom) { const v = vehicleById(vid); this.api.boom(p.x, p.y, p.z, v.jet ? 2.6 : v.plane ? 1.5 : 1); }
+      if (stage === 4 && p.stage !== undefined && p.stage < 4 && p.x !== undefined && this.api.boom) { const v = vehicleById(vid); this.api.boom(p.x, p.y, p.z, v.jet ? 2.6 : v.plane ? 1.5 : 1, p.id); }
       if (stage === 4 && p.stage !== 4) p.wreckT = 0;
     }
     p.stage = parts.length === 3 ? stage : 0;
@@ -238,6 +238,8 @@ export class MP {
   // where a passenger sits in a ride (car = the model, at x, y, z turned yaw)
   static seatAt(C, x, y, z, yaw) {
     const s = C.seat, lx = Math.abs(s.x) > 0.2 ? -s.x : 0, lz = Math.abs(s.x) > 0.2 ? s.z : s.z - 0.55, ly = (C.liftY || 0) + s.y + (Math.abs(s.x) > 0.2 ? 0 : 0.05);
+    // a plane tips + rolls (barrel rolls!): the seat goes wherever the plane's body is
+    if (C.plane && C.root.parent) { C.root.updateMatrixWorld(true); const P = C.body.localToWorld(SEAT.set(lx, s.y + 0.05, lz)); return { x: P.x, y: P.y, z: P.z }; }
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     return { x: x + lx * c + lz * sn, y: y + ly, z: z - lx * sn + lz * c };
   }
