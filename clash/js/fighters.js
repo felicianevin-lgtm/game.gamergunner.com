@@ -65,6 +65,19 @@ export const FIGHTERS = {
       { key: "g", name: "Severing Edge", icon: "⚔️", dom: true, desc: "FINISHER: draw the soul-cutting katana and one huge cut rips down a long line in front of you: ignores armor, blocks and damage reduction" },
     ],
   },
+  todo: {
+    name: "Duke", title: "The Best Friend", color: "#2ad0ff", bg: ["#04121c", "#0f6a96"], domLabel: "STORM",
+    passive: "CLAP SWAP: your claps trade places with enemies. BIG BODY: knockback pushes you 30% less",
+    look: { skin: "#c48a62", hair: "#17110c", hairStyle: "topknot", coat: "#26344f", trim: "#e8e2d4", pants: "#3a3f48", shoes: "#141414", eyes: "#ffd27a", extra: "scar", short: true, wide: 1.3 },
+    moves: [
+      { key: "1", name: "Clap Swap", icon: "👏", cd: 4, desc: "CLAP: trade places with the enemy in front of you. They're dizzy for a moment" },
+      { key: "2", name: "Rock Toss", icon: "🪨", cd: 8, desc: "Throw a rock, then clap to teleport to it. If it hits someone you land a punch too" },
+      { key: "3", name: "Best Friend Combo", icon: "🤝", cd: 9, desc: "Rush in with two punches, clap behind them, and kick them flying" },
+      { key: "4", name: "BROTHER!", icon: "📣", cd: 14, desc: "Shout BROTHER!: for 5 seconds everything you do hits 30% harder" },
+      { key: "r", name: "Black Flash Rush", icon: "⚡", ult: true, desc: "ULTIMATE: clap around them again and again, every punch a black flash, then one huge finisher" },
+      { key: "g", name: "Clap Storm", icon: "🌀", dom: true, desc: "CLAP STORM: for 4 seconds you clap nonstop, swapping everyone around you and hitting them each time" },
+    ],
+  },
 };
 export const domLabel = (id) => (FIGHTERS[id] && FIGHTERS[id].domLabel) || (id === "rook" ? "AWAKEN" : "DOMAIN");
 export const FIGHTER_IDS = Object.keys(FIGHTERS);
@@ -145,14 +158,21 @@ export function buildFighter(id) {
     const p = new THREE.Mesh(sph(0.04), dark); p.scale.set(1, 1.3, 0.4); p.position.set(s * 0.22, 0.0, 0.6); head.add(p);
     const b = new THREE.Mesh(box(0.26, id === "zero" ? 0.028 : 0.05, 0.04), dark); b.position.set(s * 0.22, 0.24, 0.55); b.rotation.z = s * (id === "rend" || id === "rook" || id === "zero" ? 0.25 : -0.08); head.add(b);
   }
+  if (L.extra === "scar") { const sc = new THREE.Mesh(box(0.05, 0.5, 0.03), toon("#8a4a3a", true)); sc.position.set(-0.22, 0.05, 0.61); sc.rotation.z = 0.15; head.add(sc); }
   if (id === "zero") { const sc = new THREE.Mesh(box(0.025, 0.13, 0.02), toon("#a86a5c", true)); sc.position.set(-0.14, -0.31, 0.56); sc.rotation.z = 0.5; head.add(sc); } // (the little scar at the corner of his mouth)
   if (L.extra === "visor") { const v = new THREE.Mesh(new THREE.CylinderGeometry(0.61, 0.61, 0.24, 24, 1, true, -1.3, 2.6), toon("#7fe8ff", true)); v.position.y = 0.04; v.material.side = THREE.DoubleSide; head.add(v); }
   const mouth = new THREE.Mesh(box(0.2, 0.035, 0.03), dark); mouth.position.set(0, -0.3, 0.55); head.add(mouth);
   if (id === "rend") for (const s of [-1, 1]) { const m = new THREE.Mesh(box(0.05, 0.25, 0.03), dark); m.position.set(s * 0.42, -0.12, 0.42); m.rotation.y = s * 0.6; head.add(m); }
   // hair
   const H = L.hair;
-  const cap0 = part(head, sph(0.66), H, 0, 0.22, -0.06); cap0.scale.set(1, L.hairStyle === "buzz" ? 0.62 : 0.78, 1);
-  if (L.hairStyle !== "buzz") {
+  const cap0 = part(head, sph(0.66), H, 0, 0.22, -0.06); cap0.scale.set(1, L.hairStyle === "buzz" || L.hairStyle === "topknot" ? 0.62 : 0.78, 1);
+  if (L.hairStyle === "topknot") { // (short sides + a knot tied up on top)
+    part(head, sph(0.6), H, 0, -0.02, -0.2).scale.set(1.04, 0.85, 0.75);
+    part(head, sph(0.26), H, 0, 0.78, -0.18).scale.set(1, 0.85, 1);
+    const k = part(head, new THREE.ConeGeometry(0.2, 0.55, 7), H, 0, 1.1, -0.2, false, 0.05); k.rotation.x = -0.3;
+    part(head, new THREE.TorusGeometry(0.13, 0.05, 6, 12), "#e8e2d4", 0, 0.9, -0.19, false, 0).rotation.x = Math.PI / 2;
+  }
+  if (L.hairStyle !== "buzz" && L.hairStyle !== "topknot") {
     part(head, sph(0.6), H, 0, -0.05, -0.18).scale.set(1.05, 0.9, 0.8); // back
     const spikes = L.hairStyle === "swept" ? [[-0.35, 0.72, 0.25, 0.7, 0.3], [-0.1, 0.85, 0.3, 0.3, 0.35], [0.2, 0.82, 0.25, -0.3, 0.3], [0.42, 0.66, 0.15, -0.8, 0.25], [0, 0.8, -0.35, 0, -0.4], [-0.3, 0.7, -0.3, 0.6, -0.4], [0.3, 0.7, -0.3, -0.6, -0.4]] :
       L.hairStyle === "spikes" ? [[-0.42, 0.75, 0.05, 0.75, 0], [-0.16, 0.92, 0.12, 0.25, 0.15], [0.14, 0.92, 0.05, -0.25, 0.1], [0.42, 0.75, 0, -0.75, 0], [0, 0.85, -0.35, 0, -0.5], [-0.3, 0.75, -0.3, 0.5, -0.5], [0.3, 0.75, -0.3, -0.5, -0.5]] :
@@ -229,6 +249,7 @@ export function animateFighter(g, st, dt) {
     else if (P === "bow") { aL = [-1.57, 0, 0]; fL = 0; aR = [-1.57, -0.9, 0]; fR = -2.4; twist = 0.6; }
     else if (P === "slam") { aL = [-3, 0, 0.2]; aR = [-3, 0, -0.2]; fL = fR = -0.3; sL = sR = 1.2; lL = lR = -0.9; bodyY = 1.9; lean = 0.5; }
     else if (P === "flex") { aL = [-0.2, 0, 1.5]; aR = [-0.2, 0, -1.5]; fL = fR = -2.2; headX = -0.25; }
+    else if (P === "clap") { aL = [-1.45, -0.75, 0.1]; aR = [-1.45, 0.75, -0.1]; fL = fR = -0.5; lean = 0.1; }
     else if (P === "sign") { aL = [-1.4, 0.5, 0.4]; aR = [-1.4, -0.5, -0.4]; fL = fR = -1.9; headX = -0.15; }
   }
   set(U.armL.a, aL[0], aL[1], aL[2], k); set(U.armR.a, aR[0], aR[1], aR[2], k);
@@ -269,7 +290,7 @@ export function fighterPicture(id, w, h) {
   const rim = new THREE.DirectionalLight(F.color, 3); rim.position.set(-4, 3, -5); scene.add(rim);
   const g = buildFighter(id);
   g.rotation.y = 0.45;
-  const pose = { nova: "point", rend: "sweep", rook: "flex", shade: "sign", zero: "point" }[id];
+  const pose = { nova: "point", rend: "sweep", rook: "flex", shade: "sign", zero: "point", todo: "clap" }[id];
   for (let i = 0; i < 40; i++) animateFighter(g, { mode: "idle", speed: 0, pose }, 0.05);
   scene.add(g);
   const cam = new THREE.PerspectiveCamera(32, w / h, 0.1, 100);

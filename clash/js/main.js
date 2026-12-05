@@ -116,7 +116,8 @@ function dealHit(caster, target, hit) {
   const h = { ...hit, dmg: Math.round(hit.dmg * (caster.dmgMul || 1) * (caster.kind === "bot" ? 0.6 : 1) * 10) / 10 };
   if (target.kind === "remote") {
     if (target.infinity > 0 && !h.ub && caster.char !== "zero") { floatText(target.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); return; } // (their Infinity Wall is up)
-    send({ k: "hit", to: target.id, dmg: h.dmg, kb: h.kb, rag: h.rag, stun: h.stun, slow: h.slow, frz: h.frz, set: h.set, ub: h.ub, nul: h.nul, pierce: h.pierce, bl: h.bl, fx: h.fx });
+    send({ k: "hit", to: target.id, dmg: h.dmg, kb: h.kb, rag: h.rag, stun: h.stun, slow: h.slow, frz: h.frz, set: h.set, ub: h.ub, nul: h.nul, pierce: h.pierce, bl: h.bl, fx: h.fx, tp: h.tp });
+    if (Array.isArray(h.tp)) { target.pos.set(h.tp[0], h.tp[1], h.tp[2]); target.tpos.copy(target.pos); } // (a clap swap: show them at their new spot right away)
     if (h.fx !== "") hitFx(G, target.pos, h.fx || "hit");
     if (h.dmg >= 1) floatText(target.pos.clone().add(V(0, 5, 0)), String(Math.round(h.dmg)), "#ffffff", 0.8);
   } else applyHit(target, h, caster);
@@ -131,6 +132,10 @@ function applyHit(f, h, by) {
   let rag = clamp(h.rag, 0, 3), stun = clamp(h.stun, 0, 2);
   const zeroHit = by && by.char === "zero"; // (Zero has no energy: barriers don't notice him)
   if (f.infinity > 0 && !h.ub && !zeroHit) { floatText(f.pos.clone().add(V(0, 5, 0)), "∞", "#7fe8ff", 1.1); G.sound("block", f.pos); return; } // (Infinity Wall: nothing reaches you)
+  if (Array.isArray(h.tp) && h.tp.length === 3) { // (Duke's clap: you trade places with somebody)
+    const p = V(clamp(h.tp[0], -600, 600), clamp(h.tp[1], -50, 300), clamp(h.tp[2], -600, 600));
+    if (p.distanceTo(f.pos) < 70) { f.pos.copy(p); arena.collide(f.pos, 0.9, 5, true); f.vel.set(0, 0, 0); f.dashT = 0; if (f.tpos) f.tpos.copy(f.pos); }
+  }
   if (h.nul && (f.infinity > 0 || f.armor > 0 || f.block || f.lockT > 0 || f.meteor)) { // (Null Fang: shields, guards and buffs break, casts get interrupted)
     f.infinity = 0; f.armor = 0; f.block = false; f.lockT = 0; f.poseT = 0; f.meteor = false; f.dashT = 0;
     floatText(f.pos.clone().add(V(0, 6, 0)), "NULLIFIED", "#b77cff", 1);
@@ -143,6 +148,7 @@ function applyHit(f, h, by) {
   if (!blocked && (f === me || by === me)) impact({ ...h, dmg, rag });
   f.lastBy = by ? { id: by.kind === "remote" ? by.id : 0, name: by.name, me: by === me } : null;
   if (f.titan > 0 && !h.pierce) { kb.multiplyScalar(0.4); rag = 0; }
+  if (f.char === "todo") kb.multiplyScalar(0.7); // (Duke's big body: knockback pushes him less)
   const resist = f.char === "zero" ? 0.5 : 1; // (Zero shakes off stuns + slows twice as fast)
   stun *= resist;
   if (h.set) { f.vel.x = kb.x; f.vel.z = kb.z; f.vel.y = Math.max(f.vel.y, kb.y); } else f.vel.add(kb);

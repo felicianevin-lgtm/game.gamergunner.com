@@ -445,6 +445,149 @@ export function castMove(G, caster, key, data, owner) {
     return;
   }
 
+  // ===== DUKE (clap: trade places) =====
+  if (c === "todo") {
+    const R = (v) => v.toArray().map((x) => Math.round(x * 100) / 100);
+    const clapFx = (at, big) => { const q = at.clone().add(V(0, 2.6, 0)); wave(G, at, 0x2ad0ff, 0.5, big ? 9 : 5, 0.35); burst(G, q, 0xbff0ff, big ? 14 : 8, 10, 0.3, 0.22); G.sound("clap", at); };
+    const faceAt = (who, at) => { who.facing = Math.atan2(at.x - who.pos.x, at.z - who.pos.z); };
+    // trade places: caster <-> target (only the caster's game runs this)
+    const swap = (t, hit) => {
+      const a = caster.pos.clone(), b = t.pos.clone();
+      caster.pos.copy(b); G.arena.collide(caster.pos, 0.9, 5, true); caster.vel.set(0, 0, 0); caster.dashT = 0; caster.iframes = Math.max(caster.iframes, 0.2);
+      faceAt(caster, a);
+      G.hit(caster, t, { dmg: 0, fx: "", ...(hit || {}), tp: R(a) });
+      return { a, b };
+    };
+    if (key === "1") { // Clap Swap
+      pose("clap", 0.35); clapFx(p0);
+      const e = keyed(effect(G, 0.6, () => !e.ended));
+      e.pop = (p) => { e.ended = true; clapFx(V(...(p.toArray ? p.toArray() : p))); };
+      if (owner) {
+        const t = aimTarget(G, caster, 34, 1.1);
+        if (t) { const { b } = swap(t, { dmg: 5, stun: 0.7, fx: "hit" }); G.text(b, "SWAP!", "#2ad0ff", 0.9); G.pop(caster, data.f, b); e.pop(b); }
+      }
+      return;
+    }
+    if (key === "2") { // Rock Toss: throw a rock, clap to teleport to it
+      caster.punchT = 0.001; caster.punchSide = 1; G.sound("swing", p0);
+      if (owner) caster.lockT = 0.25;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 0), toon("#8a8579")); rock.position.copy(hand); G.scene.add(rock);
+      const at = hand.clone(), st = { fly: true, hit: null };
+      const e = keyed(effect(G, 1.2, (dt, age) => {
+        if (st.fly) {
+          at.addScaledVector(fwd, 60 * dt); rock.rotation.x += dt * 14; rock.rotation.y += dt * 10;
+          if (owner) {
+            const t = targetsNear(G, caster, at.clone().setY(at.y - 2.5), 1.8)[0];
+            if (t || G.arena.inside(at) || age > 0.55) {
+              st.fly = false;
+              if (t) G.hit(caster, t, { dmg: 9, stun: 0.5, kb: [fwd.x * 4, 2, fwd.z * 4], fx: "hit" });
+              const land = dashTo(G, caster.pos, at.clone().addScaledVector(fwd, t ? -2.2 : -1).setY(caster.pos.y));
+              caster.pos.copy(land); G.arena.collide(caster.pos, 0.9, 5, true); caster.vel.set(0, 0, 0); caster.iframes = Math.max(caster.iframes, 0.2);
+              if (t) { faceAt(caster, t.pos); setTimeout(() => { if (!t.dead) { caster.punchT = 0.001; caster.punchSide = 0; const dir = fwdOf(caster.facing); G.hit(caster, t, { dmg: 11, kb: [dir.x * 22, 8, dir.z * 22], rag: 0.6, fx: "big" }); } }, 120); }
+              G.pop(caster, data.f, at); e.pop(at);
+            }
+          }
+        }
+        rock.position.copy(at);
+        if (!st.fly) return false;
+      }, [rock]));
+      e.pop = (p) => { st.fly = false; const q = V(...(p.toArray ? p.toArray() : p)); at.copy(q); rock.position.copy(q); burst(G, q, 0x8a7a62, 6, 6, 0.3, 0.3); clapFx(q.clone().setY(q.y - 3)); clapFx(p0); };
+      return;
+    }
+    if (key === "3") { // Best Friend Combo
+      pose("point", 0.35); G.sound("dash", p0);
+      if (owner) { caster.dashT = 0.26; caster.dashV = fwd.clone().multiplyScalar(58); caster.lockT = 0.75; }
+      let done = false;
+      effect(G, 0.45, () => {
+        if (Math.random() < 0.7) burst(G, caster.pos.clone().add(V(0, 2.5, 0)), 0x2ad0ff, 2, 3, 0.3, 0.35);
+        if (!owner || done) return;
+        const t = targetsNear(G, caster, caster.pos.clone().addScaledVector(fwdOf(caster.facing), 2), 2.8)[0];
+        if (!t) return;
+        done = true; caster.dashT = 0;
+        const dir = fwdOf(caster.facing);
+        G.hit(caster, t, { dmg: 6, stun: 0.6, kb: [dir.x * 2, 0, dir.z * 2], fx: "hit" }); caster.punchT = 0.001; caster.punchSide = 0;
+        setTimeout(() => { if (t.dead) return; caster.punchT = 0.001; caster.punchSide = 1; G.hit(caster, t, { dmg: 6, stun: 0.6, kb: [dir.x * 2, 0, dir.z * 2], fx: "hit" }); }, 140);
+        setTimeout(() => { // clap: appear behind them and kick them back the way you came
+          if (t.dead || caster.dead) return;
+          const behind = t.pos.clone().addScaledVector(dir, 2.4);
+          if (G.arena.inside(behind.clone().setY(behind.y + 1.5))) return;
+          const from = caster.pos.clone();
+          caster.pos.copy(behind); G.arena.collide(caster.pos, 0.9, 5, true); caster.vel.set(0, 0, 0); faceAt(caster, t.pos);
+          G.sound("clap", behind); G.pop(caster, data.f, behind); afterimages(G, from, behind, 0x2ad0ff, 4);
+          caster.punchT = 0.001; caster.punchSide = 1; caster.punchKick = true;
+          const back = fwdOf(caster.facing);
+          G.hit(caster, t, { dmg: 15, kb: [back.x * 30, 12, back.z * 30], rag: 1.1, fx: "big" });
+        }, 300);
+      });
+      const e = keyed(effect(G, 1, () => !e.ended));
+      e.pop = (p) => { e.ended = true; const q = V(...(p.toArray ? p.toArray() : p)); clapFx(q); };
+      return;
+    }
+    if (key === "4") { // BROTHER!
+      pose("flex", 0.6); G.text(p0, "BROTHER!!", "#2ad0ff", 1.3); G.sound("charge", p0); G.shake(0.4, p0);
+      if (owner) { const base = caster.dmgMul || 1; caster.dmgMul = base * 1.3; setTimeout(() => { if (caster.char === "todo") caster.dmgMul = base; }, 5000); }
+      const aura = ball(G, 0x2ad0ff, 3.2, 0.16);
+      effect(G, 5, (dt, age) => {
+        if (!caster.g || caster.dead) return false;
+        aura.position.copy(caster.pos).add(V(0, 2.6, 0)); aura.material.opacity = 0.12 + Math.sin(age * 9) * 0.05;
+        if (Math.random() < 0.25) burst(G, caster.pos.clone().add(V((Math.random() - 0.5) * 3, 1 + Math.random() * 4, (Math.random() - 0.5) * 3)), 0x9fe8ff, 1, 3, 0.4, 0.2);
+      }, [aura]);
+      return;
+    }
+    if (key === "r") { // Black Flash Rush (ULTIMATE)
+      pose("point", 0.4); G.sound("charge", p0); G.cine(caster, 0.5); G.text(p0, "BLACK FLASH RUSH", "#ff2a3a", 1.1);
+      if (owner) { caster.dashT = 0.3; caster.dashV = fwd.clone().multiplyScalar(62); caster.lockT = 1.6; }
+      const st = { t: null, n: 0, at: 0 };
+      effect(G, 1.8, (dt, age) => {
+        if (Math.random() < 0.6) burst(G, caster.pos.clone().add(V(0, 2.5, 0)), Math.random() < 0.5 ? 0xff1030 : 0x111111, 2, 4, 0.3, 0.35);
+        if (!owner) return;
+        if (!st.t) {
+          if (age > 0.45) return false;
+          const t = targetsNear(G, caster, caster.pos.clone().addScaledVector(fwdOf(caster.facing), 2), 3)[0];
+          if (t) { st.t = t; st.at = age; caster.dashT = 0; }
+          return;
+        }
+        const t = st.t;
+        if (t.dead) return false;
+        while (st.n < 6 && age > st.at + st.n * 0.17) {
+          st.n++;
+          const ang = st.n * 2.1, side = V(Math.sin(ang), 0, Math.cos(ang)), to = t.pos.clone().addScaledVector(side, 2.4);
+          if (!G.arena.inside(to.clone().setY(to.y + 1.5))) { const from = caster.pos.clone(); caster.pos.copy(to); G.arena.collide(caster.pos, 0.9, 5, true); afterimages(G, from, caster.pos, 0xff1030, 3); }
+          caster.vel.set(0, 0, 0); faceAt(caster, t.pos); G.sound("clap", caster.pos);
+          caster.punchT = 0.001; caster.punchSide = st.n % 2; caster.punchKick = st.n === 6;
+          if (st.n < 6) G.hit(caster, t, { dmg: 7, stun: 0.6, ub: 1, fx: "spark" });
+          else { const dir = fwdOf(caster.facing); G.hit(caster, t, { dmg: 26, kb: [dir.x * 44, 20, dir.z * 44], rag: 2, ub: 1, fx: "spark" }); G.shake(1.2, t.pos); }
+        }
+        if (st.n >= 6) return false;
+      });
+      return;
+    }
+    if (key === "g") { // Clap Storm: nonstop claps, swapping everyone around
+      pose("clap", 4); G.banner("CLAP STORM", "Duke", "#2ad0ff"); G.sound("domain", p0); G.cine(caster, 0.6);
+      if (owner) caster.lockT = 0.4;
+      const ring = flatRing(G, 0x2ad0ff, p0.clone().setY(p0.y + 0.12), 0.5); ring.scale.setScalar(22);
+      const st = { tick: 0.5 };
+      effect(G, 4.2, (dt, age) => {
+        if (!caster.g || caster.dead) return false;
+        ring.position.copy(caster.pos).setY(caster.pos.y + 0.12); ring.material.opacity = 0.35 + Math.sin(age * 12) * 0.15;
+        caster.pose = "clap"; caster.poseT = 0.3;
+        st.tick -= dt;
+        if (st.tick > 0) return;
+        st.tick = 0.42;
+        clapFx(caster.pos, true);
+        if (!owner) return;
+        const near = targetsNear(G, caster, caster.pos, 22);
+        if (!near.length) return;
+        const t = near[(Math.random() * near.length) | 0];
+        if (near.length > 1 && Math.random() < 0.5) { // two enemies trade places with each other
+          const u = near.filter((x) => x !== t)[(Math.random() * (near.length - 1)) | 0], a = t.pos.clone(), b = u.pos.clone();
+          G.hit(caster, t, { dmg: 6, stun: 0.7, tp: R(b), fx: "hit" }); G.hit(caster, u, { dmg: 6, stun: 0.7, tp: R(a), fx: "hit" });
+        } else { swap(t, { dmg: 8, stun: 0.7, fx: "hit" }); }
+      }, [ring]);
+      return;
+    }
+  }
+
   // ===== NOVA =====
   if (M === "nova1") { // Pull Orb: flies out, then hovers and drags everyone into it
     pose("point", 0.4); G.sound("orb", p0);

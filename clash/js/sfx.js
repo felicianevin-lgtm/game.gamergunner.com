@@ -51,6 +51,7 @@ export function sfx(name, vol = 1) {
     case "serpent": noise(1.0, 400, 1.2 * vol, "lowpass", 80); tone(90, 0.9, "sawtooth", 45, 0.8 * vol); tone(300, 0.5, "square", 120, 0.3 * vol, 0.2); break;
     case "domain": [130, 196, 261, 392].forEach((f, i) => tone(f, 1.6, "sawtooth", f / 2, 0.35 * vol, i * 0.12)); noise(1.8, 400, 0.6 * vol, "lowpass", 80); break;
     case "ko": [523, 392, 262, 131].forEach((f, i) => tone(f, 0.25, "square", 0, 0.4 * vol, i * 0.12)); break;
+    case "clap": noise(0.07, 2600, 1.1 * vol, "highpass"); noise(0.12, 1200, 0.6 * vol, "bandpass", 700); tone(1600, 0.05, "square", 900, 0.3 * vol); break;
     case "pick": tone(660, 0.08, "square", 0, 0.4); tone(990, 0.12, "square", 0, 0.4, 0.07); break;
     case "ready": tone(440, 0.1, "triangle", 880, 0.3 * vol); break;
     default: tone(660, 0.1, "square", 0, 0.3 * vol);
