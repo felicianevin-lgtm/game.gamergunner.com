@@ -288,7 +288,7 @@ async function ch2(st) {
     const offRun = onUpdate((dt) => { sz -= dt * 7.5; yz -= dt * (5 + sp * 0.6); speed.root.position.z = sz; you.root.position.z = yz; });
     let presses = 0; const offP = onPress((k) => { if (k === " " || k === "tap") { presses++; sp = Math.min(6, sp + 0.7); } });
     const offD = onUpdate((dt) => { sp = Math.max(0, sp - dt * 3); });
-    const won = await qteMash("RACE! MASH", " ", 24, 4.5, 2);
+    const won = await qteMash("RACE! MASH", " ", 12, 5.5, 0.8);
     offP(); offD();
     if (won) { const off2 = onUpdate(() => { if (yz > sz - 2) yz -= 0.2; }); await wait(0.6); off2(); }
     await wait(0.8); offRun();
@@ -726,7 +726,7 @@ async function ch5(st) {
   if (c6 === 0) {
     you.pose = "lift"; you.place(sp0.x - 0.5, 0, sp0.z + 0.4, Math.atan2(sp0.x - (sp0.x - 0.5), sp0.z - (sp0.z + 0.4)));
     camCut([X + 1.8, 1.4, 0.6], [sp0.x, 1.6, sp0.z], 46);
-    saved = await qteMash("PULL HIM DOWN!", " ", st.flags.speedBond ? 13 : 18, 4.2);
+    saved = await qteMash("PULL HIM DOWN!", " ", st.flags.speedBond ? 8 : 10, 5, 0.8);
   } else {
     you.pose = "run";
     camCut([X - 3.6, 1.5, -0.4], [sp0.x, 2.2, sp0.z], 46);
@@ -875,7 +875,7 @@ async function doorScene(st) {
     you.root.rotation.y = Math.PI; you.pose = "push";
     SHIP.setDoor(Math.max(0.35, doorK));
     camCut([CX + 1.1, 1.5, DZ + 2.4], [CX, 1.3, DZ - 2], 46);
-    const good = await qteMash("HOLD IT OPEN!", " ", 15, 4, 2.4);
+    const good = await qteMash("HOLD IT OPEN!", " ", 9, 5, 0.8);
     if (!good) {
       st.flags.wounded = true;
       const k = chase[0];
@@ -1017,7 +1017,7 @@ async function ch6(st) {
     await you.walkTo(AX + 2.0, 2.2, 3, "run");
     you.faceTo(AX + 2.2, 3); you.pose = "lift";
     camCut([AX + 0.4, 1.2, 1.5], [AX + 2.1, 0.9, 3], 42);
-    const ok = await qteMash("LIFT!", " ", st.flags.warned ? 15 : 20, 5, 2.6);
+    const ok = await qteMash("LIFT!", " ", st.flags.warned ? 9 : 11, 6, 0.8);
     if (!ok) await say("", "<em>It's too heavy... but CASEOH pushes too. It moves. Barely.</em>", { hold: 1.6 });
     sfx.clank(); sfx.boom();
     await tween(0.6, (k) => { shelf.rotation.z = -1.25 + k * 1.25; shelf.position.y = 0.6 * (1 - k); shelf.position.x = 2.2 + k * 1; }, ease.out);

@@ -239,7 +239,7 @@ export function choice(prompt, options, time = 8, def = options.length - 1) {
 
 // ---------- quick-time events ----------
 const KEYNAME = { " ": "SPACE", ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓" };
-export function qteMash(text, key, need = 14, time = 4, drain = 2.2) {
+export function qteMash(text, key, need = 10, time = 5, drain = 0.8) {
   return new Promise((res) => {
     clock.interactive = true;
     const box = $("qte"); box.classList.remove("hidden");
