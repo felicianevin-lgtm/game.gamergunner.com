@@ -468,7 +468,7 @@ async function ch3(st) {
   await line(E.teacher, "Okay, okay, settle down... Mateo, honey, maybe pick something a little more... <em>realistic?</em>", { expr: "smile" });
   // Tyler takes his drawing
   const draw = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.2), new THREE.MeshStandardMaterial({ map: rocketDrawing(), side: THREE.DoubleSide }));
-  tyler.hold(draw, 1); draw.rotation.set(-1.2, 0, 0); draw.position.y = -0.05;
+  tyler.hold(draw, 1); draw.rotation.set(-1.2, 0, 0); draw.position.y = -0.66;
   tyler.pose = "raise";
   camCut([C.desks[0].x + 1.4, 1.5, C.desks[0].z + 1.6], [C.desks[0].x, 1.2, C.desks[0].z], 40);
   await line(tyler, "Look! He drew his little rocket! <em>Space Boy's rocket!</em>", { expr: "laugh", keepExpr: true });
@@ -1132,7 +1132,7 @@ async function ch7(st) {
   put(joe, 0, 4.4, 0, "idle"); joe.look = SHIP.jupiter.position;
   put(you, 0, -5.4, 0, "walk");
   const orbit = swarm(G(), 26, { center: new THREE.Vector3(0, 1.4, 4.4), radius: 2.2, hMin: -0.2, hMax: 1.8, spd: 0.5, big: 0.12 });
-  camCut([0, 1.7, -6.5], [0, 1.6, 5], 46);
+  camCut([0, 1.7, -5.7], [0, 1.6, 5], 50);
   fadeIn(1.2);
   await card("CHAPTER 7", "YOU WERE SUPPOSED TO DIE", "", 2.8);
   await you.walkTo(0, -1.6, 1.0);
@@ -1184,6 +1184,7 @@ async function ch7(st) {
   await wait(2.2);
   // one big KIE stops
   const big = kie(1.1, 0); G().add(big.g);
+  { const h = glow(0xffb040, 2.8, 0.7); h.position.set(0, 0.6, -0.3); big.g.add(h); const l = new THREE.PointLight(0xffa030, 6, 6, 1.5); l.position.set(0, 0.6, 0.8); big.g.add(l); }
   big.g.position.set(-1.6, 3.4, 5.6); big.mode = "hover"; big.center.copy(big.g.position); big.look = joe;
   camCut([-2.4, 3.2, 2.6], [-1.6, 3.3, 5.6], 38);
   await wait(1.4);
@@ -1194,8 +1195,11 @@ async function ch7(st) {
   await line(joe, "...What are you doing?", { expr: "scared", keepExpr: true, hold: 1 });
   await line(joe, "I opened the box. I <em>OPENED THE BOX</em>—", { expr: "yell", keepExpr: true, hold: 0.3 });
   // it flies into his face
-  camCut([1.8, 3.0, 1.6], [0, 3.1, 4.4], 40);
-  dartTo(big, joe, 26); big.aimY = 1.62; sfx.swoosh();
+  camCut([3.4, 2.7, 1.8], [-0.6, 3.1, 4.8], 52); // (Joe and the KIE in one shot)
+  big.mode = "hover"; big.center.set(-2.2, 3.5, 5.4); big.tilt = -Math.PI / 2; big.look = joe;
+  sfx.chatter(8);
+  await wait(0.9); // (it pulls back... then strikes)
+  dartTo(big, joe, 7); big.aimY = 1.62; sfx.swoosh();
   await new Promise((res) => { const off = onUpdate(() => { if (big.g.position.distanceTo(head(joe)) < 0.35) { off(); res(); } }); setTimeout(res, 1500); });
   const hp = head(joe);
   blood(hp, 120, new THREE.Vector3(0, 0.2, -1), 5, 1.2);
@@ -1254,17 +1258,18 @@ async function ch7(st) {
   caseoh.pose = "aim";
   await gunFight(caseoh, gun, all, 6);
   // the King KIE
-  const king = kie(3.2, 0); G().add(king.g);
-  king.g.position.set(0, 6, 4.5); king.mode = "hover"; king.center.set(0, 2.3, 4.2); king.look = caseoh;
+  const king = kie(2.2, 0); G().add(king.g);
+  { const h = glow(0xffb040, 2.4, 0.6); h.position.set(0, 0.6, -0.3); king.g.add(h); const l = new THREE.PointLight(0xffa030, 10, 10, 1.4); l.position.set(0, 0.6, 0.6); king.g.add(l); }
+  king.g.position.set(0, 4.5, 4.2); king.mode = "hover"; king.center.set(0, 1.3, 3.6); king.look = caseoh;
   shake(0.4); flickerLights(1.2); sfx.boom(); sfx.roar();
   sparks(new THREE.Vector3(0, 3.9, 4.5), 40, 6);
-  camCut([-2.2, 1.0, 0.2], [0, 2.6, 4.2], 55);
+  camCut([-2.6, 1.0, -0.6], [0, 2.4, 3.6], 58);
   await say("", "<em>Something HUGE tears through the ceiling.</em>", { hold: 1.4 });
   closeOn(caseoh, 1.7, 0.3, 0.05, 40);
   await line(caseoh, "Oh, you're <em>BIG</em> big.", { expr: "angry", keepExpr: true });
   caseoh.pose = "aim";
-  camCut([1.6, 1.8, -6.5], [0, 2.4, 4.2], 50);
-  king.mode = "chase"; king.target = caseoh; king.aimY = 1.6; king.spd = 0.9;
+  camCut([6.3, 2.3, -0.4], [0, 1.6, -1.5], 66); // (from the side: CASEOH on the left, the King KIE on the right)
+  king.mode = "chase"; king.target = caseoh; king.aimY = 0.6; king.spd = 0.7;
   const muzzle = new THREE.Vector3();
   let kingHp = 60;
   await new Promise((res) => {

@@ -122,7 +122,7 @@ export function person(o) {
   };
   a.setExpr = (e) => { a.expr = e; applyExpr(a); };
   a.setPose = (p) => { a.pose = p; };
-  a.hold = (obj, hand = 1) => { if (a.held) a.held.removeFromParent(); a.held = obj; if (obj) { arms[hand].userData.hand.add(obj); obj.position.set(0, 0, 0); } };
+  a.hold = (obj, hand = 1) => { if (a.held) a.held.removeFromParent(); a.held = obj; if (obj) { arms[hand].add(obj); obj.position.y = -0.6; } }; // (on the arm at the hand, not inside the hand: the hand is a shrunk sphere and would shrink it too)
   a.place = (x, y, z, ry = 0) => { root.position.set(x, y, z); root.rotation.y = ry; };
   a.faceTo = (x, z) => { root.rotation.y = Math.atan2(x - root.position.x, z - root.position.z); };
   a.turnTo = (x, z, dur = 0.4) => { const r0 = root.rotation.y; let r1 = Math.atan2(x - root.position.x, z - root.position.z); while (r1 - r0 > Math.PI) r1 -= Math.PI * 2; while (r1 - r0 < -Math.PI) r1 += Math.PI * 2; return tween(dur, (k) => { root.rotation.y = r0 + (r1 - r0) * k; }); };
@@ -271,7 +271,7 @@ export function makeGun() {
   const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0.02, 1.18); g.add(muzzle);
   g.userData.muzzle = muzzle;
   g.rotation.x = Math.PI / 2; // (held in the right hand, pointing forward when the arm aims)
-  g.position.set(0, -0.05, 0);
+  g.scale.setScalar(1.15);
   return g;
 }
 
