@@ -1,5 +1,6 @@
 // The Jupiter Incident: blood, sparks, glow, muzzle flashes, tracers, fire and smoke.
 import { THREE, scene, onUpdate, rand } from "./engine.js";
+import { sfx } from "./sfx.js";
 
 export const fxRoot = new THREE.Group();
 scene.add(fxRoot);
@@ -44,6 +45,7 @@ const decalGeo = new THREE.PlaneGeometry(1, 1);
 const decalMat = new THREE.MeshStandardMaterial({ color: 0x5a0006, roughness: 0.15, metalness: 0.1, alphaMap: splatTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
 
 export function blood(pos, n = 40, dir = null, speed = 4, spread = 1) {
+  if (n >= 60) sfx.bigSplat(); else if (n >= 12) sfx.splat();
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(dropGeo, bloodMats[i % 3]);
     const s = rand(0.015, 0.05); m.scale.setScalar(s);
@@ -67,6 +69,7 @@ export function decal(pos, size = 0.3, slow = false, normal = null) {
   return d;
 }
 export function sparks(pos, n = 24, speed = 6, color = 0xffd060) {
+  sfx.spark();
   const mm = color === 0xffd060 ? sparkMat : new THREE.MeshBasicMaterial({ color });
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(sparkGeo, mm); m.scale.set(0.02, 0.02, rand(0.05, 0.16));
@@ -78,6 +81,7 @@ export function sparks(pos, n = 24, speed = 6, color = 0xffd060) {
   burstGlow(pos, 0xffb040, 1.2, 0.25);
 }
 export function shards(pos, n = 10, size = 0.06) { // a KIE breaking apart
+  sfx.shatter();
   const gm = new THREE.MeshStandardMaterial({ color: 0xd9a03a, metalness: 0.9, roughness: 0.3, emissive: 0x2a1800 });
   for (let i = 0; i < n; i++) {
     const m = new THREE.Mesh(sparkGeo, gm); m.scale.set(rand(0.4, 1.4) * size, rand(0.3, 1) * size, rand(0.2, 0.6) * size);
@@ -92,6 +96,7 @@ export function burstGlow(pos, color, size = 1, life = 0.3) {
   parts.push({ m: s, life, max: life, kind: "glow", size });
 }
 export function tracer(a, b, color = 0xffe08a) {
+  sfx.shot();
   const g = new THREE.BufferGeometry().setFromPoints([a, b]);
   const l = new THREE.Line(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 1, blending: THREE.AdditiveBlending }));
   fxRoot.add(l); parts.push({ m: l, life: 0.07, max: 0.07, kind: "line" });

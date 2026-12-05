@@ -3,6 +3,7 @@ import { THREE, camera, canvas, clock, wait, onUpdate, onPress, keys, camCut, ca
 import { actors, clearKies } from "./actors.js";
 import { useSet, S, ER, endingMonolith, clearMonoliths, setAlarm } from "./sets.js";
 import { clearFx } from "./fx.js";
+import { isMuted, setMuted, unlock } from "./sfx.js";
 import { ENDINGS, endingFor, runChapter, playEnding, newIdentity, getYou, crewChips, CHAPTER_NAMES } from "./story.js";
 
 const $ = (id) => document.getElementById(id);
@@ -47,6 +48,8 @@ function showMenu() {
   if (data.run) add(`▶ CONTINUE · Chapter ${data.run.chapter + 1}`, "big", () => startRun(data.run));
   add(data.run ? "NEW RUN" : "▶ START", data.run ? "" : "big", () => startRun(null));
   add(`🏆 ENDING ROOM · ${Object.keys(data.endings).length} / ${ENDINGS.length}`, "", () => { $("menu").classList.add("hidden"); menuOff?.(); endRoom(); });
+  const sb = () => (isMuted() ? "🔇 SOUND OFF" : "🔊 SOUND ON");
+  add(sb(), "", (e) => { unlock(); setMuted(!isMuted()); e.currentTarget.innerHTML = sb(); });
   $("menuStats").textContent = data.runs ? `Endings found: ${Object.keys(data.endings).length} of ${ENDINGS.length} · Runs finished: ${data.runs}` : "";
 }
 

@@ -1,6 +1,7 @@
 // The Jupiter Incident: renderer, clock, camera rig, input and every on-screen piece of UI (captions, cards, choices, QTEs).
 import * as THREE from "/create/vendor/three.module.js";
 export { THREE };
+import { sfx, setMusic, endMusic } from "./sfx.js";
 
 const $ = (id) => document.getElementById(id);
 export const canvas = $("canvas");
@@ -52,21 +53,25 @@ export const rand = (a, b) => a + Math.random() * (b - a);
 export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 // ---------- camera rig ----------
+let camVer = 0; // (a new shot cancels any camera move still running)
 const rig = { pos: new THREE.Vector3(0, 2, 8), look: new THREE.Vector3(0, 1, 0), shake: 0, hand: 0.015, follow: null, roll: 0 };
 export function camCut(pos, look, fov) {
+  camVer++;
   rig.pos.set(...pos); rig.look.set(...look); rig.follow = null;
   if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 export function camMove(pos, look, dur, e = ease.io, fov) {
   rig.follow = null;
+  const ver = ++camVer;
   const p0 = rig.pos.clone(), l0 = rig.look.clone(), f0 = camera.fov;
   const p1 = new THREE.Vector3(...pos), l1 = new THREE.Vector3(...look);
   return tween(dur, (k) => {
+    if (ver !== camVer) return;
     rig.pos.lerpVectors(p0, p1, k); rig.look.lerpVectors(l0, l1, k);
     if (fov) { camera.fov = f0 + (fov - f0) * k; camera.updateProjectionMatrix(); }
   }, e);
 }
-export function camFollow(fn) { rig.follow = fn; }
+export function camFollow(fn) { camVer++; rig.follow = fn; }
 export function shake(amount) { rig.shake = Math.max(rig.shake, amount); }
 export function handheld(a) { rig.hand = a; }
 export function camRoll(r) { rig.roll = r; }
@@ -106,7 +111,7 @@ $("caption").addEventListener("pointerdown", () => { advanceFlag = true; });
 // ---------- screen fx ----------
 const body = document.body;
 export function cine(on) { body.classList.toggle("cine", on); }
-export function flashback(on) { body.classList.toggle("flashback", on); }
+export function flashback(on) { body.classList.toggle("flashback", on); if (on) setMusic("memory"); else endMusic("memory"); }
 export function alarmMode(on) { body.classList.toggle("alarm", on); }
 let fadeA = 1;
 export function fadeTo(a, dur = 1) { const a0 = fadeA; return tween(dur, (k) => { fadeA = a0 + (a - a0) * k; $("fade").style.opacity = fadeA; }, ease.lin); }
@@ -118,6 +123,7 @@ export function flash(color = "#fff", strength = 0.9) { $("flash").style.backgro
 
 const sp = $("splat"), spx = sp.getContext("2d");
 export function splat(n = 6, big = 1) {
+  sfx.hurt();
   const w = sp.width, h = sp.height;
   for (let i = 0; i < n; i++) {
     const edge = Math.random();
@@ -151,6 +157,7 @@ function updateGrain() {
 // ---------- text: cards, stamps, captions ----------
 export async function card(small, big, sub = "", dur = 3.2) {
   $("cardSmall").textContent = small; $("cardBig").textContent = big; $("cardSub").innerHTML = sub;
+  if (big) sfx.braam();
   const c = $("card"); c.classList.remove("hidden"); c.style.animation = "none"; void c.offsetWidth; c.style.animation = "";
   c.style.opacity = 1;
   await wait(dur);
@@ -205,7 +212,7 @@ export function choice(prompt, options, time = 8, def = options.length - 1) {
     btns.innerHTML = "";
     let done = false;
     const finish = (i) => {
-      if (done) return; done = true;
+      if (done) return; done = true; sfx.select();
       [...btns.children].forEach((b, j) => b.classList.toggle("sel", j === i));
       offU(); offP();
       setTimeout(() => { box.classList.add("hidden"); clock.interactive = false; res(i); }, 380);
@@ -219,6 +226,7 @@ export function choice(prompt, options, time = 8, def = options.length - 1) {
       btns.appendChild(b);
     });
     $("choiceTimer").style.visibility = time ? "visible" : "hidden";
+    sfx.choiceOpen();
     box.classList.remove("hidden");
     let t = 0;
     const offU = onUpdate(() => {
@@ -236,13 +244,13 @@ export function qteMash(text, key, need = 14, time = 4, drain = 2.2) {
     clock.interactive = true;
     const box = $("qte"); box.classList.remove("hidden");
     $("qteText").textContent = text; $("qteKey").textContent = KEYNAME[key] || key.toUpperCase();
-    $("qteBar").style.display = ""; let v = 0, t = 0;
-    const offP = onPress((k) => { if (k === key || k === "tap") v += 1; });
+    $("qteBar").style.display = ""; let v = 0, t = 0; sfx.qte();
+    const offP = onPress((k) => { if (k === key || k === "tap") { v += 1; sfx.mash(); } });
     const offU = onUpdate(() => {
       const dt = clock.realDt; t += dt; v = Math.max(0, v - drain * dt);
       $("qteFill").style.width = Math.min(100, (v / need) * 100) + "%";
       $("qteTimeFill").style.width = Math.max(0, 100 - (t / time) * 100) + "%";
-      if (v >= need || t >= time) { offP(); offU(); box.classList.add("hidden"); clock.interactive = false; res(v >= need); }
+      if (v >= need || t >= time) { offP(); offU(); box.classList.add("hidden"); clock.interactive = false; (v >= need ? sfx.good : sfx.bad)(); res(v >= need); }
     });
   });
 }
@@ -251,8 +259,8 @@ export function qtePress(text, key, time = 1.2) {
     clock.interactive = true;
     const box = $("qte"); box.classList.remove("hidden");
     $("qteText").textContent = text; $("qteKey").textContent = KEYNAME[key] || key.toUpperCase();
-    $("qteBar").style.display = "none"; let t = 0, done = false;
-    const end = (ok) => { if (done) return; done = true; offP(); offU(); box.classList.add("hidden"); clock.interactive = false; res(ok); };
+    $("qteBar").style.display = "none"; let t = 0, done = false; sfx.qte();
+    const end = (ok) => { if (done) return; done = true; (ok ? sfx.good : sfx.bad)(); offP(); offU(); box.classList.add("hidden"); clock.interactive = false; res(ok); };
     const offP = onPress((k) => { if (k === key || k === "tap") end(true); else if (k.length === 1 || k.startsWith("Arrow")) end(false); });
     const offU = onUpdate(() => { t += clock.realDt; $("qteTimeFill").style.width = Math.max(0, 100 - (t / time) * 100) + "%"; if (t >= time) end(false); });
   });

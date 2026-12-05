@@ -1,5 +1,6 @@
 // The Jupiter Incident: people (crew, the new guy, kids) and the KIES.
 import { THREE, onUpdate, tween, ease, wait, clock, rand, pick } from "./engine.js";
+import { kiesAround } from "./sfx.js";
 
 const geo = {
   cap: (r, l) => new THREE.CapsuleGeometry(r, l, 6, 14),
@@ -78,6 +79,9 @@ export function person(o) {
   const hs = kid ? 1.22 : 1;
   headG.scale.setScalar(hs);
   const head = mesh(geo.sph, skin, 0.17, 0.19, 0.17); head.position.y = 0.14; headG.add(head);
+  const skull = mesh(geo.sph, skin, 0.155, 0.16, 0.13); skull.position.set(0, 0.17, -0.06); headG.add(skull); // (the back of the skull bulges out a bit)
+  const jaw = mesh(geo.sph, skin, 0.13, 0.09, 0.13); jaw.position.set(0, 0.05, 0.03); headG.add(jaw);
+  const neckM = mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.14, 14), skin); neckM.position.set(0, -0.02, -0.01); headG.add(neckM);
   for (const s of [-1, 1]) { const ear = mesh(geo.sph, skin, 0.03, 0.045, 0.025); ear.position.set(0.17 * s, 0.14, 0); headG.add(ear); }
   const nose = mesh(geo.sph, skin, 0.028, 0.035, 0.035); nose.position.set(0, 0.12, 0.17); headG.add(nose);
   const eyeM = mat(0x111111, { r: 0.2 }), whiteM = mat(0xf4f4f4, { r: 0.4 });
@@ -141,22 +145,31 @@ export function person(o) {
 
 function hairStyle(h, style, m, o) {
   const add = (sx, sy, sz, x, y, z) => { const p = mesh(geo.sph, m, sx, sy, sz); p.position.set(x, y, z); h.add(p); return p; };
-  if (style === "bald") { const sh = mesh(geo.sph, mat(0xffffff, { r: 0.2, t: true, o: 0.12 }), 0.172, 0.192, 0.172); sh.position.y = 0.142; h.add(sh); return; }
-  if (style === "short") { add(0.178, 0.12, 0.178, 0, 0.23, -0.01); add(0.17, 0.1, 0.06, 0, 0.2, -0.14); return; }
-  if (style === "side") { add(0.18, 0.12, 0.18, 0, 0.235, -0.01); add(0.12, 0.05, 0.08, 0.06, 0.29, 0.09).rotation.z = -0.3; return; }
+  const back = (sy = 0.15, low = 0.12) => { // hair covering the back of the head down to the neck, with a few clumps so it isn't one smooth ball
+    add(0.168, sy, 0.13, 0, low + 0.04, -0.075);
+    for (let i = 0; i < 7; i++) { const a = -1.1 + (i / 6) * 2.2; add(0.045, 0.06, 0.04, Math.sin(a) * 0.14, low - 0.02 + Math.abs(Math.sin(i * 1.7)) * 0.03, -0.13 - Math.cos(a) * 0.05); }
+  };
+  if (style === "bald") {
+    const sh = mesh(geo.sph, mat(0xffffff, { r: 0.2, t: true, o: 0.12 }), 0.172, 0.192, 0.172); sh.position.y = 0.142; h.add(sh);
+    for (const s of [-1, 1]) { const crease = mesh(geo.box, mat(0x000000, { t: true, o: 0.12 }), 0.06, 0.006, 0.01); crease.position.set(0.04 * s, 0.04, -0.155); crease.rotation.z = 0.2 * s; h.add(crease); }
+    return;
+  }
+  if (style === "short") { add(0.178, 0.12, 0.178, 0, 0.23, -0.01); back(0.13, 0.13); return; }
+  if (style === "side") { add(0.18, 0.12, 0.18, 0, 0.235, -0.01); add(0.12, 0.05, 0.08, 0.06, 0.29, 0.09).rotation.z = -0.3; back(0.14, 0.12); return; }
   if (style === "curly") {
     for (let i = 0; i < 26; i++) { const t = Math.random() * Math.PI * 2, p = rand(0.05, 1.25); add(0.06, 0.06, 0.06, Math.cos(t) * Math.sin(p) * 0.17, 0.16 + Math.cos(p) * 0.16, Math.sin(t) * Math.sin(p) * 0.17 - 0.02); }
+    for (let i = 0; i < 14; i++) { const t = Math.PI + rand(-1.3, 1.3), y = rand(0.06, 0.2); add(0.055, 0.055, 0.055, Math.sin(t) * 0.16, y, Math.cos(t) * 0.15 - 0.03); } // (curls down the back)
     return;
   }
   if (style === "messy") {
     add(0.185, 0.13, 0.185, 0, 0.235, -0.01);
     for (let i = 0; i < 10; i++) { const c = mesh(new THREE.ConeGeometry(0.04, 0.12, 6), m); const t = (i / 10) * Math.PI * 2; c.position.set(Math.cos(t) * 0.13, 0.3, Math.sin(t) * 0.12 - 0.02); c.rotation.set(Math.sin(t) * 0.8, 0, -Math.cos(t) * 0.8); h.add(c); }
-    add(0.19, 0.16, 0.07, 0, 0.17, -0.15);
+    back(0.16, 0.12);
     return;
   }
-  if (style === "long") { add(0.185, 0.13, 0.185, 0, 0.235, -0.01); add(0.18, 0.24, 0.08, 0, 0.06, -0.13); for (const s of [-1, 1]) add(0.05, 0.2, 0.08, 0.16 * s, 0.07, -0.02); return; }
-  if (style === "bun") { add(0.18, 0.12, 0.18, 0, 0.23, -0.01); add(0.08, 0.08, 0.08, 0, 0.32, -0.12); return; }
-  if (style === "buzz") { add(0.176, 0.11, 0.176, 0, 0.215, -0.01); return; }
+  if (style === "long") { add(0.185, 0.13, 0.185, 0, 0.235, -0.01); back(0.17, 0.1); add(0.18, 0.24, 0.08, 0, 0.0, -0.13); for (const s of [-1, 1]) add(0.05, 0.2, 0.08, 0.16 * s, 0.07, -0.02); return; }
+  if (style === "bun") { add(0.18, 0.12, 0.18, 0, 0.23, -0.01); back(0.14, 0.13); add(0.08, 0.08, 0.08, 0, 0.32, -0.15); return; }
+  if (style === "buzz") { add(0.176, 0.11, 0.176, 0, 0.215, -0.01); const b = mesh(geo.sph, m, 0.165, 0.14, 0.125); b.position.set(0, 0.15, -0.07); h.add(b); return; }
 }
 
 function applyExpr(a) {
@@ -329,6 +342,7 @@ export function clearKies() { for (const k of [...kies]) removeKie(k); }
 const kTmp = new THREE.Vector3(), kTmp2 = new THREE.Vector3();
 onUpdate((dt) => {
   const t = clock.t;
+  kiesAround(kies.filter((k) => k.g.parent && k.g.parent.visible !== false).length);
   for (const k of kies) {
     if (!k.alive || !k.g.parent) continue;
     k.ph += dt;

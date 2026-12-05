@@ -2,6 +2,7 @@
 import { THREE, scene, renderer, onUpdate, rand, clock } from "./engine.js";
 import { mat, textTex } from "./actors.js";
 import { glow, setFloor, clearFx, smoke } from "./fx.js";
+import { ambience, alarm as alarm_, setMusic, endMusic } from "./sfx.js";
 
 // ---------- environment light (reflections for the metal) ----------
 (() => {
@@ -98,6 +99,7 @@ export function useSet(name) {
   renderer.toneMappingExposure = s.exposure;
   setFloor(s.floor);
   clearFx();
+  ambience(name);
   return s;
 }
 export function currentSet() { return current; }
@@ -105,7 +107,9 @@ export function currentSet() { return current; }
 // ---------- alarm lights (the ship) ----------
 const alarmLights = [], alarmStrips = [];
 let alarm = false;
+const alarmSound = (on) => alarm_(on);
 export function setAlarm(on) {
+  alarmSound(on); if (on) setMusic("danger"); else endMusic("danger");
   alarm = on;
   for (const l of alarmLights) l.color.set(on ? 0xff2a1a : l.userData.c);
   for (const s of alarmStrips) s.material = on ? stripRed : stripWhite;

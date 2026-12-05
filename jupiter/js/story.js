@@ -8,6 +8,7 @@ import {
 import { person, talk, makeCase, makeBox, makeGun, kie, kies, swarm, removeKie, clearKies, dartTo, mat, actors } from "./actors.js";
 import { blood, pool, decal, sparks, shards, burstGlow, tracer, smoke, fire, glow, clearFx, setFloor } from "./fx.js";
 import { sets, useSet, currentSet, setAlarm, flickerLights, L, S, SH, SHIP, C, RF, BR } from "./sets.js";
+import { sfx, setMusic } from "./sfx.js";
 
 // ---------------- endings ----------------
 export const ENDINGS = [
@@ -71,8 +72,8 @@ function makeExtras() {
   for (let i = 0; i < 13; i++) kids.push(person({ name: "Kid", casual: true, kid: true, skin: pick(SKINS), hair: pick(HAIRS), hairStyle: styles[i % styles.length], shirt: shirts[i], pants: pick([0x2a2d3a, 0x3a4a7a, 0x5a4a3a]) }));
   return {
     kids,
-    lilMateo: person({ name: "Little Mateo", casual: true, kid: true, skin: 0xb07a50, hair: 0x1a1008, hairStyle: "buzz", shirt: 0x2a6aff, pants: 0x3a3a4a }),
-    teenMateo: person({ name: "Mateo", casual: true, skin: 0xb07a50, hair: 0x1a1008, hairStyle: "buzz", shirt: 0x5a5a6a, pants: 0x2a2a3a, scale: 0.92 }),
+    lilMateo: person({ name: "Little Mateo", casual: true, kid: true, skin: 0xb07a50, hair: 0x1a1008, hairStyle: "bald", shirt: 0x2a6aff, pants: 0x3a3a4a }),
+    teenMateo: person({ name: "Mateo", casual: true, skin: 0xb07a50, hair: 0x1a1008, hairStyle: "bald", shirt: 0x5a5a6a, pants: 0x2a2a3a, scale: 0.92 }),
     teacher: person({ name: "Ms. Porter", casual: true, skin: 0xf0d0b8, hair: 0xa05a2a, hairStyle: "bun", shirt: 0x8a3a6a, pants: 0x3a2a3a, glasses: true }),
     mom: person({ name: "Mom", casual: true, skin: 0xb88058, hair: 0x1a1008, hairStyle: "long", shirt: 0xc8a060, pants: 0x3a3a4a }),
   };
@@ -147,7 +148,7 @@ async function ch1(st) {
   camCut([0, 1.55, 7.5], [0, 1.25, 0], 34);
   await wait(0.4);
   await say("Mission Control", "Okay... three... two... one...");
-  flash("#fff", 1); shake(0.02);
+  flash("#fff", 1); shake(0.02); sfx.shutter();
   await wait(1.1);
   for (const a of [joe, speed, mateo, cree, caseoh]) { a.pose = "idle"; a.setExpr("neutral"); }
   camMove([0.5, 1.7, 5.5], [0, 1.4, 0], 3);
@@ -211,10 +212,10 @@ async function ch1(st) {
   camCut([70, 4, 40], [0, 26, -62], 48);
   fadeIn(1.5);
   await say("Mission Control", "T-minus ten... nine... eight... seven...", { hold: 1.2 });
-  launchOn = true; startLaunchFx();
+  launchOn = true; startLaunchFx(); sfx.ignition();
   shake(0.05);
   await say("Mission Control", "Main engine start... four... three... two... one...", { hold: 1.0 });
-  shake(0.3);
+  shake(0.3); sfx.liftoff();
   await say("Mission Control", "<em>LIFTOFF!</em> Liftoff of the Halcyon, and the first crew to Jupiter!", { hold: 0.5, keep: true });
   const y0 = L.stack.position.y;
   camMove([60, 3, 30], [0, 120, -62], 9, ease.in, 55);
@@ -260,10 +261,9 @@ async function ch2(st) {
   camMove([X + 2.6, 1.6, 2.6], [X + 1.2, 1.1, 1.3], 3);
   await line(caseoh, "This space food is <em>terrible</em>.", { expr: "angry" });
   await wait(0.4);
-  await line(caseoh, "...I'm gonna need four more.", { expr: "laugh" });
-  speed.pose = "laugh"; mateo.pose = "laugh"; speed.setExpr("laugh"); mateo.setExpr("laugh");
-  await wait(1.1);
-  speed.pose = "idle"; mateo.pose = "sit"; speed.setExpr("neutral"); mateo.setExpr("neutral");
+  await line(caseoh, "...I'm gonna need four more.", { expr: "smile" });
+  await wait(0.9);
+  speed.pose = "idle";
   speed.place(X - 1.6, 0, -2.2, 0.3);
   speed.look = you;
   closeOn(speed, 1.4, 0.3);
@@ -284,7 +284,7 @@ async function ch2(st) {
     await line(caseoh, "GO!", { hold: 0.3 });
     speed.pose = "run"; you.pose = "run"; speed.speed = 1.2; you.speed = 1.2;
     let sp = 0, yz = -2, sz = -2;
-    camFollow(() => ({ pos: new THREE.Vector3(RX + 2.6, 1.6, Math.min(yz, sz) - 4.5), look: new THREE.Vector3(RX, 1.1, Math.min(yz, sz) + 1) }));
+    camFollow(() => ({ pos: new THREE.Vector3(RX + 0.9, 1.9, Math.max(yz, sz) + 3.4), look: new THREE.Vector3(RX, 1.2, Math.min(yz, sz) - 3) })); // (inside the corridor, behind the runners)
     const offRun = onUpdate((dt) => { sz -= dt * 7.5; yz -= dt * (5 + sp * 0.6); speed.root.position.z = sz; you.root.position.z = yz; });
     let presses = 0; const offP = onPress((k) => { if (k === " " || k === "tap") { presses++; sp = Math.min(6, sp + 0.7); } });
     const offD = onUpdate((dt) => { sp = Math.max(0, sp - dt * 3); });
@@ -351,7 +351,8 @@ async function ch2(st) {
     cree.pose = "walk"; await wait(0.25); cree.pose = "idle";
     sparks(new THREE.Vector3(BX + 5.2, 0.05, 4.9), 6, 2);
     shake(0.02);
-    await say("", "<em>CLANK.</em>", { hold: 0.8 });
+    sfx.clank();
+  await say("", "<em>CLANK.</em>", { hold: 0.8 });
     await wait(0.5);
     joe.pose = "idle"; await joe.turnTo(BX + 4.8, 5.4, 1.6); joe.look = you;
     closeOn(joe, 1.1, 0.2, 0.02, 30);
@@ -528,18 +529,18 @@ async function ch3(st) {
   const L3 = BR.letters;
   const showLetter = async (i, x, z, rot) => { L3[i].visible = true; L3[i].position.set(x, 0.81 + i * 0.002, z); L3[i].rotation.z = rot; };
   camCut([0.2, 1.75, -1.6], [0.1, 0.8, -2.35], 40);
-  await showLetter(0, 0.4, -2.3, 0.2); flash("#fff", 0.3);
+  await showLetter(0, 0.4, -2.3, 0.2); flash("#fff", 0.3); sfx.stamp();
   await say("", "<em>Rejected.</em>", { hold: 1 });
-  await showLetter(1, 0.55, -2.35, -0.15); flash("#fff", 0.3);
+  await showLetter(1, 0.55, -2.35, -0.15); flash("#fff", 0.3); sfx.stamp();
   await say("", "<em>Rejected.</em>", { hold: 1 });
-  await showLetter(2, 0.3, -2.45, 0.4); flash("#fff", 0.3);
+  await showLetter(2, 0.3, -2.45, 0.4); flash("#fff", 0.3); sfx.stamp();
   await say("", "<em>Rejected again.</em>", { hold: 1.2 });
   tm.pose = "sad"; tm.setExpr("sad");
   camCut([1.4, 1.3, -0.6], [0, 1.2, -1.65], 36);
   await wait(1.2);
   await say("", "<em>He applied a fourth time.</em>", { hold: 1.6 });
   camCut([0.2, 1.75, -1.6], [0.35, 0.8, -2.35], 36);
-  await showLetter(3, 0.35, -2.3, 0.05); flash("#fff", 0.5);
+  await showLetter(3, 0.35, -2.3, 0.05); flash("#fff", 0.5); sfx.stamp(); setTimeout(() => sfx.win(), 900);
   await wait(1.6);
   tm.pose = "cheer"; tm.setExpr("laugh");
   camCut([1.8, 1.5, 0.4], [0, 1.3, -1.65], 44);
@@ -636,12 +637,14 @@ async function ch4(st) {
   await line(joe, "Six months I listened to you sing to me in the dark.", { expr: "smile", keepExpr: true });
   joe.pose = "type";
   camCut([BX - 2.2, 1.6, 2.6], [BX, 0.9, 0.2], 40);
+  for (let i = 0; i < 4; i++) setTimeout(() => sfx.tick(), i * 160);
   await say("SHIP", "CARGO CONTAINMENT · CODE ACCEPTED", { hold: 1.4 });
   joe.pose = "idle";
   // the lid opens
   const lid = box.userData.lid;
   camCut([BX + 1.6, 0.8, 2.8], [BX, 1.2, 0], 44);
   shake(0.03);
+  sfx.glow(); sfx.doorWhine();
   const glowUp = tween(2.4, (k) => { lid.rotation.x = -1.9 * k; box.userData.glow.intensity = 5 + k * 40; }, ease.out);
   burstGlow(new THREE.Vector3(BX, 1.4, 0), 0xffc050, 6, 1.2);
   await glowUp;
@@ -662,6 +665,7 @@ async function ch4(st) {
   setAlarm(true); alarmMode(true);
   put(mateo, 0, 2.6, Math.PI, "idle"); put(cree, -4, 2.2, Math.PI, "idle"); put(speed, 2.2, 1.2, Math.PI, "idle"); put(caseoh, -2, 0.4, Math.PI, "idle"); put(you, 1.4, -0.4, 0.2, "idle");
   camCut([0, 2.4, 5.2], [0, 1.4, -2], 50);
+  sfx.boom();
   await say("SHIP", "⚠ WARNING · CONTAINMENT BREACH · CARGO BAY ⚠", { hold: 1.6 });
   closeOn(cree, 1.2, 0.3);
   await line(cree, "Someone opened the cargo containment! There's... there's something in the vents!", { expr: "scared", keepExpr: true });
@@ -688,7 +692,7 @@ async function ch5(st) {
   const runs = [speed.walkTo(X + 0.6, -2.4, 4, "run"), mateo.walkTo(X + 1.4, -3.4, 4, "run"), cree.walkTo(X + 1.6, 3.4, 4, "run"), caseoh.walkTo(X - 0.6, 3.2, 3.4, "run"), you.walkTo(X - 1.6, -0.6, 4, "run")];
   await wait(1.2);
   // they burst out of the ceiling vent
-  shake(0.15); flickerLights(1);
+  shake(0.15); flickerLights(1); sfx.boom(); sfx.clank();
   const vpos = new THREE.Vector3(X + 2, 3.1, 1.5);
   sparks(vpos, 30, 6); burstGlow(vpos, 0xffc040, 2);
   const ks = swarm(G(), 30, { center: new THREE.Vector3(X, 2.2, 0), from: vpos, radius: 3, hMin: -0.6, hMax: 0.8, spd: 2, big: 0.08 });
@@ -704,7 +708,7 @@ async function ch5(st) {
   caseoh.hold(pan, 1); caseoh.pose = "bang"; caseoh.setExpr("yell");
   camCut([X - 2.6, 1.7, 5.6], [X - 0.6, 1.4, 3.2], 42);
   await line(caseoh, "GET AWAY FROM MY FOOD!", { expr: "yell", keepExpr: true, hold: 0.8 });
-  for (let i = 0; i < 3; i++) { const k = ks[i]; if (!k) continue; k.g.position.set(X - 0.4 + rand(-0.4, 0.4), 2, 3.4); await wait(0.25); sparks(k.g.position.clone(), 14, 4); shards(k.g.position.clone(), 8); removeKie(k); }
+  for (let i = 0; i < 3; i++) { const k = ks[i]; if (!k) continue; k.g.position.set(X - 0.4 + rand(-0.4, 0.4), 2, 3.4); await wait(0.25); sfx.clank(); sparks(k.g.position.clone(), 14, 4); shards(k.g.position.clone(), 8); removeKie(k); }
   ks.splice(0, 3);
   // they grab Speed
   const grab = ks.slice(0, 12);
@@ -806,7 +810,7 @@ async function corridorRun(st) {
         const dz = k.g.position.z - z;
         if (Math.abs(dz) < 0.5 && Math.abs(k.g.position.x - you.root.position.x) < 0.6 && inv <= 0) {
           hp--; hits++; inv = 0.6; setHP(hp / maxHp);
-          splat(5, 1.2); shake(0.15); flash("#ff0000", 0.35);
+          splat(5, 1.2); shake(0.15); flash("#ff0000", 0.35); sfx.clank();
           blood(you.root.position.clone().setY(1.3), 20, null, 2.5);
           sparks(k.g.position.clone(), 10, 3); removeKie(k); incoming.splice(i, 1); continue;
         }
@@ -851,6 +855,7 @@ async function doorScene(st) {
     if (running) { mz = Math.min(DZ - 1.6, mz + dt * mSpeed); mateo.root.position.z = mz; }
     for (const k of chase) k.center.set(CX, 1.4, mz - 2.2);
   });
+  sfx.doorWhine();
   const closing = tween(9, (k) => { doorK = 1 - k * 0.9; SHIP.setDoor(doorK); }, ease.lin);
   await line(mateo, "WAIT! WAIT FOR MEEE!", { expr: "yell", keepExpr: true, hold: 0.6 });
   closeOn(mateo, 3, 0, 0.2, 40);
@@ -879,7 +884,7 @@ async function doorScene(st) {
     mateo.pose = "cower";
     you.pose = "idle";
     await tween(0.35, (k) => SHIP.setDoor(0.35 * (1 - k)), ease.in);
-    shake(0.25); sparks(new THREE.Vector3(CX, 1.2, DZ + 0.2), 30, 5);
+    shake(0.25); sfx.doorSlam(); sparks(new THREE.Vector3(CX, 1.2, DZ + 0.2), 30, 5);
     for (const k of chase) { k.mode = "chase"; k.target = new THREE.Vector3(CX + rand(-1, 1), rand(0.8, 2.4), DZ - 0.3); k.spd = rand(4, 7); }
     camCut([CX + 1, 1.0, DZ + 3.6], [CX, 0.8, DZ + 2], 40);
     mateo.look = you;
@@ -894,10 +899,11 @@ async function doorScene(st) {
     await say("", "<em>You slam the button.</em>", { hold: 0.6 });
     closing.catch?.(() => {});
     await tween(0.5, (k) => SHIP.setDoor(doorK * (1 - k)), ease.in);
-    shake(0.25); sparks(new THREE.Vector3(CX, 1.2, DZ + 0.2), 30, 5);
+    shake(0.25); sfx.doorSlam(); sparks(new THREE.Vector3(CX, 1.2, DZ + 0.2), 30, 5);
     running = false;
     await mateo.walkTo(CX, DZ - 0.45, 4, "run");
     mateo.pose = "bang"; mateo.setExpr("yell"); mateo.root.rotation.y = 0;
+    const bangT = setInterval(() => sfx.bang(), 380); setTimeout(() => clearInterval(bangT), 3600);
     camCut([CX + 0.15, 1.65, DZ + 1.3], [CX - 0.05, 1.6, DZ - 0.5], 36);
     if (trust) await line(mateo, "Rookie! ROOKIE! OPEN IT! PLEASE!", { expr: "yell", keepExpr: true });
     else await line(mateo, "I KNEW IT! I KNEW YOU DIDN'T CARE!", { expr: "yell", keepExpr: true });
@@ -953,6 +959,7 @@ async function ch6(st) {
   fadeIn(0.6);
   await line(cree, "Two minutes. I need TWO MINUTES!", { expr: "scared", keepExpr: true });
   shake(0.08);
+  sfx.boom(); sfx.clank();
   const vents = [new THREE.Vector3(EX + 2.4, 3, 5.8), new THREE.Vector3(EX - 2, 3.3, 5.8), new THREE.Vector3(EX, 4.9, 3)];
   for (const v of vents) sparks(v, 16, 5);
   await say("", "<em>Every vent in the room bursts open.</em>", { hold: 1.2 });
@@ -1005,6 +1012,7 @@ async function ch6(st) {
     camCut([AX + 0.4, 1.2, 1.5], [AX + 2.1, 0.9, 3], 42);
     const ok = await qteMash("LIFT!", " ", st.flags.warned ? 15 : 20, 5, 2.6);
     if (!ok) await say("", "<em>It's too heavy... but CASEOH pushes too. It moves. Barely.</em>", { hold: 1.6 });
+    sfx.clank(); sfx.boom();
     await tween(0.6, (k) => { shelf.rotation.z = -1.25 + k * 1.25; shelf.position.y = 0.6 * (1 - k); shelf.position.x = 2.2 + k * 1; }, ease.out);
     for (const n of nibblers) { sparks(n.g.position.clone(), 6, 2); removeKie(n); }
     caseoh.pose = "idle"; caseoh.root.rotation.y = 0; caseoh.setExpr("smile"); you.pose = "idle";
@@ -1073,7 +1081,7 @@ async function swatGame(st, cree, vents) {
       if (d < 0.12 + k.size * 0.12 && d < bd) { bd = d; best = k; }
     }
     if (best) {
-      sparks(best.g.position.clone(), 14, 4); shards(best.g.position.clone(), 8);
+      sfx.clank(); sparks(best.g.position.clone(), 14, 4); shards(best.g.position.clone(), 8);
       live.splice(live.indexOf(best), 1); removeKie(best); smashed++; shake(0.03);
       hud(true, `Click / tap the KIES! ${smashed} / ${need}`);
     }
@@ -1162,6 +1170,7 @@ async function ch7(st) {
   for (const k of all) { k.center.set(0, 1.6, 4.4); k.spd *= 1.6; k.look = joe; }
   camCut([2.6, 0.7, 0.6], [0, 2.2, 4.4], 50);
   shake(0.05);
+  sfx.rise();
   tween(5, (k) => { joe.root.position.y = k * 1.5; for (const kk of all) kk.center.y = 1.6 + k * 1.5; }, ease.io);
   await line(joe, "Look at them. They chose ME. I'm their <em>KEEPER</em>.", { expr: "evil", keepExpr: true, hold: 1.6 });
   camMove([1.6, 1.8, 1.4], [0, 3, 4.4], 4, ease.io, 42);
@@ -1179,7 +1188,7 @@ async function ch7(st) {
   await line(joe, "I opened the box. I <em>OPENED THE BOX</em>—", { expr: "yell", keepExpr: true, hold: 0.3 });
   // it flies into his face
   camCut([1.8, 3.0, 1.6], [0, 3.1, 4.4], 40);
-  dartTo(big, joe, 26); big.aimY = 1.62;
+  dartTo(big, joe, 26); big.aimY = 1.62; sfx.swoosh();
   await new Promise((res) => { const off = onUpdate(() => { if (big.g.position.distanceTo(head(joe)) < 0.35) { off(); res(); } }); setTimeout(res, 1500); });
   const hp = head(joe);
   blood(hp, 120, new THREE.Vector3(0, 0.2, -1), 5, 1.2);
@@ -1233,13 +1242,14 @@ async function ch7(st) {
   const gun = makeGun(); caseoh.hold(gun, 1);
   caseoh.setExpr("yell");
   camCut([1.4, 1.2, -3.2], [0, 1.6, -5.2], 40);
+  sfx.doorSlam();
   await line(caseoh, "NOT TODAY!", { expr: "yell", keepExpr: true, hold: 0.6 });
   caseoh.pose = "aim";
   await gunFight(caseoh, gun, all, 6);
   // the King KIE
   const king = kie(3.2, 0); G().add(king.g);
   king.g.position.set(0, 6, 4.5); king.mode = "hover"; king.center.set(0, 2.3, 4.2); king.look = caseoh;
-  shake(0.4); flickerLights(1.2);
+  shake(0.4); flickerLights(1.2); sfx.boom(); sfx.roar();
   sparks(new THREE.Vector3(0, 3.9, 4.5), 40, 6);
   camCut([-2.2, 1.0, 0.2], [0, 2.6, 4.2], 55);
   await say("", "<em>Something HUGE tears through the ceiling.</em>", { hold: 1.4 });
@@ -1266,6 +1276,7 @@ async function ch7(st) {
   });
   const kp = king.g.position.clone();
   removeKie(king);
+  sfx.boom(); setTimeout(() => sfx.boom(), 120);
   shards(kp, 60, 0.4); sparks(kp, 80, 9); burstGlow(kp, 0xffc040, 10, 0.8); flash("#ffd080", 0.8); shake(0.5);
   caseoh.pose = "idle";
   await wait(1.6);
@@ -1353,6 +1364,7 @@ export async function playEnding(st, id) {
     S.ship.position.set(0, 120, 420); S.ship.rotation.set(0.3, Math.PI, 0.2);
     camCut([60, 150, 520], [0, 100, 300], 50);
     fadeIn(2);
+    setMusic("dread");
     const sink = tween(14, (k) => { S.ship.position.set(0, 120 - k * 90, 420 - k * 140); S.ship.rotation.z = 0.2 + k * 0.8; }, ease.in);
     camMove([30, 90, 420], [0, 0, 0], 14, ease.io, 45);
     await say("", "<em>Nobody came home from Jupiter in 2011.</em>", { hold: 3 });
@@ -1368,6 +1380,7 @@ export async function playEnding(st, id) {
     camCut([-40, 46, 520], [-60, 40, 480], 46);
     fadeIn(1.5);
     const p0 = S.pod.position.clone();
+    sfx.boom(); sfx.swoosh(); setMusic(id === "only" ? "dread" : "hope");
     tween(10, (k) => { S.pod.position.set(p0.x + k * 260, p0.y + k * 30, p0.z + k * 520); }, ease.in);
     camMove([-30, 50, 540], [100, 60, 900], 10, ease.io);
     const survivors = ["speed", "mateo", "cree", "caseoh", "you"].filter((k) => st.alive[k]);
@@ -1395,7 +1408,7 @@ export async function playEnding(st, id) {
     if (st.alive.you) you.pose = "wave";
     await say("Mission Control", "Okay, everybody... one more photo.", { hold: 2 });
     await say("Mission Control", "Three... two... one...", { hold: 1.4 });
-    flash("#fff", 1);
+    flash("#fff", 1); sfx.shutter();
     await wait(1.5);
     if (st.alive.mateo) { closeOn(mateo, 1.4, 0.3, 0, 34); await line(mateo, st.flags.mateoTrust ? "Hey, Space Boy made it home. Who's laughing now?" : "I made it. I actually made it home.", { expr: "smile" }); }
     if (id === "only") { closeOn(caseoh, 1.6, 0.3, 0, 34); await say("", "<em>CASEOH stands alone where the photo used to be full.</em>", { hold: 2.6 }); }
@@ -1404,7 +1417,7 @@ export async function playEnding(st, id) {
     await fadeOut(1.6);
   }
   // the ending card
-  stage("endroom"); cine(false);
+  stage("endroom"); cine(false); setMusic(null);
   setFade(1);
   await card("ENDING " + (ENDINGS.indexOf(E) + 1) + " OF " + ENDINGS.length, E.title, E.text, 7.5);
 }
