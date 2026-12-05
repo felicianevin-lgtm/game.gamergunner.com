@@ -19,7 +19,7 @@ const HINTS = {
   survivors: "You make it. Some of your friends don't.",
   two: "Leave almost everyone behind, but help the big guy.",
   only: "Leave everyone behind. Everyone.",
-  keeper: "Carry Joe's case. Go with Creecraft at 3 AM. Then ask Joe for something.",
+  keeper: "Carry Joe's case. Go with Kreekcraft at 3 AM. Then ask Joe for something.",
 };
 
 // ---------------- menu ----------------

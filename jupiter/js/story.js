@@ -13,7 +13,7 @@ import { sfx, setMusic } from "./sfx.js";
 // ---------------- endings ----------------
 export const ENDINGS = [
   { id: "all", title: "EVERYONE HOME", tag: "You saved the whole crew", icon: "🏆", color: "#2a9a5a",
-    text: "Joe Bart opened the box. Joe Bart paid for it. Everyone else came home: iShowSpeed, Mateo, Creecraft, CASEOH and the new guy nobody wanted. The kids who laughed at Mateo watched him land on live TV." },
+    text: "Joe Bart opened the box. Joe Bart paid for it. Everyone else came home: iShowSpeed, Mateo, Kreekcraft, CASEOH and the new guy nobody wanted. The kids who laughed at Mateo watched him land on live TV." },
   { id: "hero", title: "THE HERO", tag: "They all lived. You didn't.", icon: "🕯️", color: "#3a6ad0",
     text: "You held every door. You lifted every shelf. You saved all four of them, and the KIES got you instead. They put your name on the side of the next ship: the random guy who saved everybody." },
   { id: "some", title: "THEY MADE IT HOME", tag: "You died. Some of them made it.", icon: "🚀", color: "#6a4ac0",
@@ -35,7 +35,7 @@ export function endingFor(st) {
 }
 
 // ---------------- the cast ----------------
-WHO["Joe Bart"] = "#d8d8e4"; WHO["iShowSpeed"] = "#ff5a5a"; WHO["Mateo"] = "#6aaaff"; WHO["Creecraft"] = "#5aff9a"; WHO["CASEOH"] = "#ffa040";
+WHO["Joe Bart"] = "#d8d8e4"; WHO["iShowSpeed"] = "#ff5a5a"; WHO["Mateo"] = "#6aaaff"; WHO["Kreekcraft"] = "#5aff9a"; WHO["CASEOH"] = "#ffa040";
 WHO["You"] = "#ffffff"; WHO["Mission Control"] = "#ffd27a"; WHO["Ms. Porter"] = "#f0c8e0"; WHO["Tyler"] = "#ffb0b0"; WHO["Brianna"] = "#f8d0a0"; WHO["Mom"] = "#ffd0a0"; WHO["Kid"] = "#d0d0ff"; WHO["Little Mateo"] = "#8ac0ff"; WHO["SHIP"] = "#ff6060";
 let cast = null;
 function makeCast() {
@@ -43,7 +43,7 @@ function makeCast() {
     joe: person({ name: "Joe Bart", skin: 0xe8b896, hair: 0x8a5a30, hairStyle: "side", stripe: 0x8a8e96, tag: "BART" }),
     speed: person({ name: "iShowSpeed", skin: 0x5a3420, hair: 0x111111, hairStyle: "curly", stripe: 0xe02a2a, tag: "SPEED", bounce: 1.5 }),
     mateo: person({ name: "Mateo", skin: 0xb07a50, hair: 0x2a1a10, hairStyle: "bald", stripe: 0x2a6aff, tag: "MATEO", bulk: 1.25 }),
-    cree: person({ name: "Creecraft", skin: 0xf0c8a8, hair: 0x6a4a2a, hairStyle: "curly", glasses: true, stripe: 0x2ac85a, tag: "CREE" }),
+    cree: person({ name: "Kreekcraft", skin: 0xf0c8a8, hair: 0x6a4a2a, hairStyle: "curly", glasses: true, stripe: 0x2ac85a, tag: "KREEK" }),
     caseoh: person({ name: "CASEOH", skin: 0xeab894, hair: 0x8a4a22, hairStyle: "messy", beard: true, stripe: 0xff8a1a, tag: "CASEOH", bulk: 1.65 }),
   };
 }
@@ -331,7 +331,7 @@ async function ch2(st) {
   await line(cree, "Something in the cargo bay is putting out energy. Like a LOT of energy. And it's getting stronger every week.");
   await line(cree, "Ship records say the only thing back there is Joe's \"science equipment.\"", { expr: "angry" });
   overShoulder(cree, you, 1.0, 0.4);
-  const c3 = await choice("Creecraft wants to check the cargo bay.", ["\"Let's go look.\"", "\"Go to sleep, Cree.\""], 10, 1);
+  const c3 = await choice("Kreekcraft wants to check the cargo bay.", ["\"Let's go look.\"", "\"Go to sleep, Kreek.\""], 10, 1);
   if (c3 === 0) {
     st.flags.sawJoe = true; st.flags.creeBond = true;
     await fadeOut(0.8);
@@ -780,7 +780,7 @@ async function corridorRun(st) {
   const DUR = 22;
   put(you, RX, z, Math.PI, "run"); you.speed = 1.2;
   const chasers = swarm(G(), 14, { center: new THREE.Vector3(RX, 1.4, z + 5), radius: 1.2, hMin: -0.2, hMax: 1, spd: 3 });
-  camFollow(() => ({ pos: new THREE.Vector3(you.root.position.x * 0.6 + RX * 0.4, 2.0, z + 3.6), look: new THREE.Vector3(you.root.position.x * 0.7 + RX * 0.3, 1.2, z - 4) }));
+  camFollow(() => ({ pos: new THREE.Vector3(you.root.position.x * 0.5 + RX * 0.5, 2.62, z + 4.6), look: new THREE.Vector3(you.root.position.x * 0.4 + RX * 0.6, 1.3, z - 14) })); // (high behind you, looking down the hall over your head)
   fadeIn(0.4);
   await card("", "RUN!", "<b>A / D</b> or <b>← / →</b> to dodge · tap the left or right side of the screen", 1.6);
   hud(true, "Dodge the KIES!"); setHP(1);
@@ -790,20 +790,27 @@ async function corridorRun(st) {
   canvas.addEventListener("pointerdown", tap);
   const incoming = [];
   let spawnT = 0;
+  const runKie = (x, z0) => { // big, glowing and a bit slower, so you can see them coming down the hall
+    const k = kie(rand(0.9, 1.1)); G().add(k.g); k.mode = "fly";
+    k.g.position.set(x, rand(0.85, 1.05), z0 - 30); k.vel.set(0, 0, 4.5); k.look = camera.position;
+    const halo = glow(0xffb040, 2.6, 0.6); halo.position.set(0, 0.6, -0.25); k.g.add(halo);
+    const lamp = new THREE.PointLight(0xffa030, 3, 5, 1.6); lamp.position.set(0, 0.6, 0.6); k.g.add(lamp); // (lights up the floor and walls around it)
+    return k;
+  };
   await new Promise((res) => {
     const off = onUpdate((dt) => {
       dt = clock.realDt; t += dt; inv -= dt;
-      z -= dt * 7.5;
+      z -= dt * 6.5;
       you.root.position.z = z;
       you.root.position.x += (lanes[lane] - you.root.position.x) * Math.min(1, dt * 14);
       for (const c of chasers) c.center.set(RX, 1.4, z + 4.2 + Math.sin(t * 3) * 0.5);
       spawnT -= dt;
       if (spawnT <= 0 && t < DUR - 1.5) {
-        spawnT = Math.max(0.42, 0.95 - t * 0.025);
+        spawnT = Math.max(0.55, 1.05 - t * 0.025);
         const l = Math.floor(Math.random() * 3);
-        const k = kie(rand(0.28, 0.45)); G().add(k.g); k.mode = "fly"; k.g.position.set(lanes[l], rand(1.0, 1.7), z - 34); k.vel.set(0, 0, 9); k.look = camera.position; k.lane = l;
-        incoming.push(k);
-        if (t > 8 && Math.random() < 0.35) { const l2 = (l + 1 + Math.floor(Math.random() * 2)) % 3; const k2 = kie(rand(0.28, 0.45)); G().add(k2.g); k2.mode = "fly"; k2.g.position.set(lanes[l2], rand(1.0, 1.7), z - 34); k2.vel.set(0, 0, 9); k2.look = camera.position; k2.lane = l2; incoming.push(k2); }
+        incoming.push(runKie(lanes[l], z));
+        if (t > 8 && Math.random() < 0.35) { const l2 = (l + 1 + Math.floor(Math.random() * 2)) % 3; incoming.push(runKie(lanes[l2], z)); }
+        sfx.swoosh();
       }
       for (let i = incoming.length - 1; i >= 0; i--) {
         const k = incoming[i];
@@ -948,8 +955,8 @@ async function ch6(st) {
   closeOn(caseoh, 1.6, -0.3);
   if (st.flags.warned) await line(caseoh, "And I've got the armory key. Time to get something bigger than a frying pan.", { expr: "angry" });
   else await line(caseoh, "And I'm getting something bigger than a frying pan. Armory.", { expr: "angry" });
-  if (st.alive.mateo || st.alive.speed) await line(st.alive.mateo ? mateo : speed, "We'll prep the pods. Rookie, go with Cree!", { expr: "yell" });
-  else await line(caseoh, "Rookie. Go with Cree. Don't let him die.", { expr: "sad" });
+  if (st.alive.mateo || st.alive.speed) await line(st.alive.mateo ? mateo : speed, "We'll prep the pods. Rookie, go with Kreek!", { expr: "yell" });
+  else await line(caseoh, "Rookie. Go with Kreek. Don't let him die.", { expr: "sad" });
   await fadeOut(0.6);
   // ---- ENGINE ROOM ----
   stage("ship"); setAlarm(true); alarmMode(true); cine(true);
@@ -964,7 +971,7 @@ async function ch6(st) {
   for (const v of vents) sparks(v, 16, 5);
   await say("", "<em>Every vent in the room bursts open.</em>", { hold: 1.2 });
   camCut([EX + 0.2, 2.1, -1.2], [EX + 1.2, 2.4, 4.4], 62);
-  const c8 = await choice("The KIES are going for Creecraft.", ["DEFEND CREECRAFT", "Leave him. Find CASEOH."], 6, 1);
+  const c8 = await choice("The KIES are going for Kreekcraft.", ["DEFEND CREECRAFT", "Leave him. Find CASEOH."], 6, 1);
   if (c8 === 0) {
     const ok = await swatGame(st, cree, vents);
     if (ok) {
@@ -1140,7 +1147,7 @@ async function ch7(st) {
   await wait(1);
   await line(joe, "Oh...", { hold: 1.4 });
   await line(joe, "...you were <em>supposed to die</em>.", { hold: 2.2 });
-  if (st.flags.sawJoe) await line(joe, "You and Creecraft should have stayed in bed that night.", { expr: "angry" });
+  if (st.flags.sawJoe) await line(joe, "You and Kreekcraft should have stayed in bed that night.", { expr: "angry" });
   else if (st.flags.carried) await line(joe, "You carried them on board for me. Did you know that? They liked you.", { expr: "smile" });
   else if (st.flags.refusedJoe) await line(joe, "You wouldn't even carry my case. Smart. Not smart enough.", { expr: "angry" });
   overShoulder(joe, you, 1.2, 0.5, 38);
@@ -1422,7 +1429,7 @@ export async function playEnding(st, id) {
   await card("ENDING " + (ENDINGS.indexOf(E) + 1) + " OF " + ENDINGS.length, E.title, E.text, 7.5);
 }
 export function crewChips(st) {
-  const names = { you: `You (${st.id.first})`, speed: "iShowSpeed", mateo: "Mateo", cree: "Creecraft", caseoh: "CASEOH" };
+  const names = { you: `You (${st.id.first})`, speed: "iShowSpeed", mateo: "Mateo", cree: "Kreekcraft", caseoh: "CASEOH" };
   return Object.entries(names).map(([k, n]) => ({ n, alive: !!st.alive[k] })).concat([{ n: "Joe Bart", alive: false }]);
 }
 export { you as theYou };

@@ -333,7 +333,7 @@ export function kie(size = 0.4, face) {
   for (let i = 0; i < tCount; i++) { const t = mesh(geo.box, goldM, rand(0.16, 0.26), 0.12, 0.09); t.position.set(0.1 + t.scale.x / 2 - 0.05, -1.6 + i * 0.2, 0); inner.add(t); }
   inner.position.y = 0.6; // (pivot near the middle of the key)
   g.scale.setScalar(size);
-  const k = { g, inner, size, mode: "hover", center: new THREE.Vector3(), radius: 1, spd: 1, ph: Math.random() * 7, h: 0, target: null, look: null, vel: new THREE.Vector3(), alive: true, chatter: Math.random() * 5, tilt: 0 };
+  const k = { g, inner, size, mode: "hover", center: new THREE.Vector3(), radius: 1, spd: 1, ph: Math.random() * 7, off: Math.random() * 7, h: 0, target: null, look: null, vel: new THREE.Vector3(), alive: true, chatter: Math.random() * 5, tilt: 0 };
   kies.push(k);
   return k;
 }
