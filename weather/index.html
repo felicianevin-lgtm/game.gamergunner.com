@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storm Watch</title>
+<style>
+  :root { --bg:#0b1018; --card:#141c28; --line:#26324a; --text:#e8eef8; --dim:#8a99b4; --red:#ff3b3b; --orange:#ff9b2f; --yellow:#ffd23f; --green:#3fd68a; --blue:#4aa8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 60px; }
+  h1 { margin:0 0 4px; font-size:28px; letter-spacing:.5px; }
+  .sub { color:var(--dim); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  .big { font-size:22px; font-weight:700; }
+  button, select, input { font:inherit; color:var(--text); background:#1d2738; border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  button { cursor:pointer; font-weight:600; }
+  button:hover { border-color:var(--blue); }
+  button.go { background:var(--blue); color:#06101e; border:none; font-size:20px; padding:16px 22px; width:100%; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:0 0 auto; }
+  input { flex:1 1 200px !important; min-width:0; }
+  label { color:var(--dim); font-size:14px; }
+  .status { display:flex; align-items:center; gap:12px; }
+  .dot { width:18px; height:18px; border-radius:50%; background:var(--green); flex:0 0 auto; box-shadow:0 0 12px currentColor; color:var(--green); }
+  .dot.watch { background:var(--yellow); color:var(--yellow); }
+  .dot.warn { background:var(--red); color:var(--red); animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.35; } }
+  .alert { border-left:6px solid var(--yellow); padding:10px 12px; background:#1a2232; border-radius:8px; margin-top:10px; }
+  .alert.warn { border-color:var(--red); }
+  .alert.near { opacity:.85; }
+  .alert b { display:block; font-size:18px; }
+  .alert small { color:var(--dim); }
+  .list button { display:block; width:100%; text-align:left; margin-top:8px; }
+  .muted { color:var(--dim); font-size:14px; }
+  .hidden { display:none !important; }
+  .log { font-size:13px; color:var(--dim); max-height:160px; overflow:auto; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>⛈️ Storm Watch</h1>
+  <p class="sub">Leave this open and it reads weather alerts for your area out loud.</p>
+
+  <!-- where -->
+  <div class="card" id="whereCard">
+    <div class="big" id="whereName">No town picked yet</div>
+    <div class="row" style="margin-top:10px">
+      <input id="town" placeholder="Type your town, like: Springfield, IL" autocomplete="off">
+      <button id="find">Find</button>
+    </div>
+    <div class="list" id="results"></div>
+    <p class="muted" style="margin:10px 0 0">Your town is only saved in this browser.</p>
+  </div>
+
+  <!-- start -->
+  <div class="card" id="startCard">
+    <button class="go" id="start">▶ START LISTENING</button>
+    <p class="muted" style="margin:10px 0 0">Browsers only allow sound after you tap a button, so tap this once each time you open the page.</p>
+  </div>
+
+  <!-- status -->
+  <div class="card">
+    <div class="status"><div class="dot" id="dot"></div><div class="big" id="statusText">Not started</div></div>
+    <div id="now" class="muted" style="margin-top:8px"></div>
+    <div id="alerts"></div>
+    <div class="muted" id="checked" style="margin-top:10px"></div>
+  </div>
+
+  <!-- settings -->
+  <div class="card">
+    <div class="row">
+      <label>Say it every
+        <select id="every"><option value="5" selected>5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option></select>
+      </label>
+      <label>What to say
+        <select id="mode">
+          <option value="alerts">Only watches and warnings</option>
+          <option value="storms" selected>Alerts, plus the weather when it's stormy</option>
+          <option value="all">Alerts, plus the weather every time</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button id="sayNow">🔊 Say it now</button>
+      <button id="test">🧪 Test a tornado warning</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <p class="muted" style="margin:0">Alerts come from the National Weather Service (weather.gov) and are checked every minute. Nearby means within about 25 miles. This is a helper, not a replacement for your phone's emergency alerts or a weather radio, so keep those on too.</p>
+    <div class="log" id="log" style="margin-top:10px"></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LS = "stormwatch_v1";
+let cfg = { place: null, every: 5, mode: "storms" };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(LS) || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(cfg)); } catch (e) {} };
+$("every").value = String(cfg.every); $("mode").value = cfg.mode;
+$("every").onchange = () => { cfg.every = +$("every").value; save(); };
+$("mode").onchange = () => { cfg.mode = $("mode").value; save(); };
+
+function log(t) { const l = $("log"); l.textContent = `${new Date().toLocaleTimeString()}  ${t}\n` + l.textContent.slice(0, 3000); }
+const clock = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+
+// ---------------- picking a town ----------------
+const STATES = { AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming" };
+function showPlace() { $("whereName").textContent = cfg.place ? "📍 " + cfg.place.label : "No town picked yet"; }
+showPlace();
+async function findTown() {
+  const raw = $("town").value.trim(); if (!raw) return;
+  const [name, st] = raw.split(",").map((s) => s.trim());
+  const want = st ? (STATES[st.toUpperCase()] || st).toLowerCase() : null;
+  $("results").innerHTML = "<p class='muted'>Looking...</p>";
+  try {
+    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=20&language=en&format=json&countryCode=US`).then((r) => r.json());
+    let res = r.results || [];
+    if (want) res = res.filter((x) => (x.admin1 || "").toLowerCase().startsWith(want));
+    $("results").innerHTML = res.length ? "" : "<p class='muted'>Couldn't find that town. Try just the town name.</p>";
+    for (const x of res.slice(0, 8)) {
+      const label = [x.name, x.admin2, x.admin1].filter(Boolean).join(", ");
+      const b = document.createElement("button"); b.textContent = label;
+      b.onclick = () => { cfg.place = { label: x.name + ", " + (x.admin1 || ""), lat: +x.latitude.toFixed(4), lon: +x.longitude.toFixed(4) }; save(); showPlace(); $("results").innerHTML = ""; $("town").value = ""; seen.clear(); if (running) checkAll(true); };
+      $("results").appendChild(b);
+    }
+  } catch (e) { $("results").innerHTML = "<p class='muted'>Couldn't reach the town finder. Check the internet and try again.</p>"; }
+}
+$("find").onclick = findTown;
+$("town").addEventListener("keydown", (e) => { if (e.key === "Enter") findTown(); });
+
+// ---------------- sound ----------------
+let ac = null;
+function audio() {
+  if (!ac) {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    // A nearly silent tone keeps the tab "playing sound", so the browser doesn't put it to sleep in the background.
+    const o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.0008; o.frequency.value = 40; o.connect(g).connect(ac.destination); o.start();
+  }
+  if (ac.state === "suspended") ac.resume();
+  return ac;
+}
+function tone(kind) {
+  const a = audio(), t0 = a.currentTime + 0.05;
+  return new Promise((done) => {
+    const g = a.createGain(); g.connect(a.destination);
+    const o = a.createOscillator(); o.type = kind === "warn" ? "sawtooth" : "sine"; o.connect(g);
+    if (kind === "warn") { // two-tone siren, 3 cycles
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.25, t0 + 0.05);
+      for (let i = 0; i < 6; i++) o.frequency.setValueAtTime(i % 2 ? 660 : 960, t0 + i * 0.4);
+      g.gain.setValueAtTime(0.25, t0 + 2.35); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.5);
+      o.start(t0); o.stop(t0 + 2.55); setTimeout(done, 2700);
+    } else { // soft chime
+      o.frequency.setValueAtTime(880, t0); o.frequency.setValueAtTime(660, t0 + 0.25);
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.2, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+      o.start(t0); o.stop(t0 + 0.75); setTimeout(done, 850);
+    }
+  });
+}
+let voice = null;
+function pickVoice() { const v = speechSynthesis.getVoices(); voice = v.find((x) => /en-US/i.test(x.lang) && /natural|google|samantha|aria|jenny/i.test(x.name)) || v.find((x) => /^en/i.test(x.lang)) || null; }
+if ("speechSynthesis" in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function sayLine(text) {
+  return new Promise((done) => {
+    if (!("speechSynthesis" in window)) return done();
+    const u = new SpeechSynthesisUtterance(text); if (voice) u.voice = voice; u.rate = 0.95; u.volume = 1;
+    let fin = false; const end = () => { if (!fin) { fin = true; done(); } };
+    u.onend = end; u.onerror = end; setTimeout(end, 15000 + text.length * 90);
+    speechSynthesis.speak(u);
+  });
+}
+let talking = Promise.resolve();
+function announce(lines, kind) { // queue so announcements never talk over each other
+  talking = talking.then(async () => {
+    if (kind) await tone(kind);
+    for (const l of lines) { log("🔊 " + l); await sayLine(l); }
+  });
+  return talking;
+}
+
+// ---------------- weather ----------------
+const RANK = ["Tornado Emergency", "Tornado Warning", "Extreme Wind Warning", "Severe Thunderstorm Warning", "Flash Flood Emergency", "Flash Flood Warning", "Tornado Watch", "Severe Thunderstorm Watch", "Flash Flood Watch", "Winter Storm Warning", "Ice Storm Warning", "High Wind Warning", "Flood Warning"];
+const NEAR_EVENTS = /tornado|severe thunderstorm|extreme wind|flash flood/i; // only the dangerous stuff counts when it's nearby, not right here
+const rank = (e) => { const i = RANK.indexOf(e); return i < 0 ? 99 : i; };
+const isWarn = (e) => /warning|emergency/i.test(e);
+const WX = { 0:"clear",1:"mostly clear",2:"partly cloudy",3:"cloudy",45:"foggy",48:"foggy",51:"light drizzle",53:"drizzle",55:"heavy drizzle",56:"freezing drizzle",57:"freezing drizzle",61:"light rain",63:"rain",65:"heavy rain",66:"freezing rain",67:"heavy freezing rain",71:"light snow",73:"snow",75:"heavy snow",77:"snow grains",80:"rain showers",81:"heavy rain showers",82:"very heavy rain showers",85:"snow showers",86:"heavy snow showers",95:"thunderstorms",96:"thunderstorms with hail",99:"severe thunderstorms with hail" };
+
+let running = false, alerts = [], now = null, lastSpoken = 0, lastCheck = null;
+const seen = new Map(); // alert key -> {event, where}
+
+function ring(lat, lon) { // the town, plus 8 spots about 25 miles around it
+  const pts = [[lat, lon, true]], dLat = 0.36, dLon = 0.36 / Math.cos(lat * Math.PI / 180);
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; pts.push([+(lat + Math.sin(a) * dLat).toFixed(4), +(lon + Math.cos(a) * dLon).toFixed(4), false]); }
+  return pts;
+}
+async function getAlerts() {
+  const { lat, lon } = cfg.place;
+  const found = new Map();
+  const res = await Promise.all(ring(lat, lon).map(([a, b, home]) =>
+    fetch(`https://api.weather.gov/alerts/active?point=${a},${b}`, { headers: { Accept: "application/geo+json" } })
+      .then((r) => r.ok ? r.json() : null).then((j) => ({ j, home })).catch(() => ({ j: null, home }))));
+  if (res.every((r) => !r.j)) throw new Error("weather.gov didn't answer");
+  for (const { j, home } of res) {
+    for (const f of (j && j.features) || []) {
+      const p = f.properties; if (p.status !== "Actual" || p.messageType === "Cancel") continue;
+      if (!home && !NEAR_EVENTS.test(p.event)) continue;
+      const key = p.event + "|" + p.areaDesc;
+      const old = found.get(key);
+      if (old) { old.home = old.home || home; continue; }
+      found.set(key, { key, event: p.event, area: p.areaDesc || "", ends: p.ends || p.expires, home, headline: p.headline || "" });
+    }
+  }
+  return [...found.values()].sort((a, b) => (b.home - a.home) || (rank(a.event) - rank(b.event)));
+}
+async function getNow() {
+  const { lat, lon } = cfg.place;
+  const j = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,precipitation&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto`).then((r) => r.json());
+  const c = j.current; if (!c) return null;
+  return { temp: Math.round(c.temperature_2m), code: c.weather_code, text: WX[c.weather_code] || "", wind: Math.round(c.wind_speed_10m), gust: Math.round(c.wind_gusts_10m) };
+}
+const stormy = (n) => n && ([65, 67, 75, 82, 86, 95, 96, 99].includes(n.code) || n.gust >= 40);
+function counties(area) { const parts = area.split(";").map((s) => s.trim().replace(/,?\s*[A-Z]{2}$/, "")).filter(Boolean); return parts.length > 3 ? parts.slice(0, 3).join(", ") + " and nearby" : parts.join(", "); }
+function alertLine(a) {
+  const until = a.ends ? `, until ${clock(a.ends)}` : "";
+  return a.home ? `${a.event} in effect for ${cfg.place.label.split(",")[0]}${until}.` : `${a.event} nearby, for ${counties(a.area)}${until}.`;
+}
+function nowLine(n) {
+  let s = `Right now it's ${n.temp} degrees and ${n.text || "calm"}`;
+  if (n.gust >= 25) s += `, with gusts up to ${n.gust} miles per hour`;
+  return s + ".";
+}
+function draw() {
+  const top = alerts[0];
+  $("dot").className = "dot" + (!top ? "" : isWarn(top.event) ? " warn" : " watch");
+  $("statusText").textContent = !running ? "Not started" : !cfg.place ? "Pick your town first" : top ? top.event + (top.home ? "" : " nearby") : "No watches or warnings";
+  $("now").textContent = now ? `${now.temp}°F · ${now.text} · wind ${now.wind} mph${now.gust >= 20 ? ", gusts " + now.gust : ""}` : "";
+  $("alerts").innerHTML = "";
+  for (const a of alerts) {
+    const d = document.createElement("div"); d.className = "alert" + (isWarn(a.event) ? " warn" : "") + (a.home ? "" : " near");
+    d.innerHTML = `<b></b><span></span><br><small></small>`;
+    d.querySelector("b").textContent = (isWarn(a.event) ? "🚨 " : "⚠️ ") + a.event + (a.home ? "" : " (nearby)");
+    d.querySelector("span").textContent = a.area;
+    d.querySelector("small").textContent = a.ends ? "Until " + clock(a.ends) : "";
+    $("alerts").appendChild(d);
+  }
+  $("checked").textContent = lastCheck ? "Last checked " + lastCheck.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+}
+function regular() { // the every-5-minutes reminder
+  const lines = alerts.map(alertLine);
+  if (now && (cfg.mode === "all" || (cfg.mode === "storms" && (stormy(now) || alerts.length)))) lines.push(nowLine(now));
+  if (!lines.length) return;
+  lastSpoken = Date.now();
+  announce(lines, alerts.some((a) => isWarn(a.event) && a.home) ? "warn" : "chime");
+}
+let checking = false;
+async function checkAll(fresh) {
+  if (!cfg.place || checking) return; checking = true;
+  try {
+    const [al, n] = await Promise.all([getAlerts(), getNow().catch(() => now)]);
+    alerts = al; now = n; lastCheck = new Date();
+    // brand new alerts get read right away; ones that went away get an "it's over"
+    const fresh_ = al.filter((a) => !seen.has(a.key));
+    const gone = [...seen.values()].filter((o) => !al.some((a) => a.key === o.key));
+    for (const g of gone) seen.delete(g.key);
+    for (const a of al) seen.set(a.key, a);
+    const lines = [];
+    if (!fresh) for (const a of fresh_) lines.push("New alert. " + alertLine(a));
+    for (const g of gone) if (g.home || NEAR_EVENTS.test(g.event)) lines.push(`The ${g.event}${g.home ? "" : " nearby"} has ended.`);
+    draw();
+    if (fresh) { regular(); }
+    else if (lines.length) { lastSpoken = Date.now(); announce(lines,fresh_.some((a) => isWarn(a.event)) ? "warn" : "chime"); }
+    else if (Date.now() - lastSpoken >= cfg.every * 60000 - 5000) regular();
+  } catch (e) {
+    log("⚠ " + e.message);
+    $("checked").textContent = "Couldn't check the weather just now. Trying again in a minute.";
+  } finally { checking = false; }
+}
+
+$("start").onclick = () => {
+  audio();
+  if (!cfg.place) { $("town").focus(); $("statusText").textContent = "Pick your town first"; return; }
+  if (running) return;
+  running = true; $("startCard").classList.add("hidden");
+  announce([`Storm watch is on for ${cfg.place.label.split(",")[0]}.`]);
+  checkAll(true);
+  setInterval(() => checkAll(false), 60000);
+  draw();
+};
+$("sayNow").onclick = () => { audio(); if (!running) return $("start").onclick(); regular(); if (!alerts.length && cfg.mode === "alerts") announce(["No watches or warnings right now."]); };
+$("test").onclick = () => { audio(); announce(["This is only a test. Tornado warning in effect for your area, until 5 30 PM."], "warn"); };
+draw();
+</script>
+</body>
+</html>
