@@ -34,6 +34,13 @@
   .list button { display:block; width:100%; text-align:left; margin-top:8px; }
   .muted { color:var(--dim); font-size:14px; }
   .hidden { display:none !important; }
+  .vrow { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  .vrow:first-child { margin-top:10px; }
+  .vrow .say { flex:1 1 auto; }
+  .vrow .ok { color:var(--green); font-size:14px; }
+  .vrow button { padding:8px 12px; }
+  .vrow button.rec { color:var(--red); }
+  .vrow button.recording { background:var(--red); color:#fff; animation:blink 1s infinite; }
   .log { font-size:13px; color:var(--dim); max-height:160px; overflow:auto; white-space:pre-wrap; }
 </style>
 </head>
@@ -85,6 +92,14 @@
       <button id="sayNow">🔊 Say it now</button>
       <button id="test">🧪 Test a tornado warning</button>
     </div>
+  </div>
+
+  <!-- your voice -->
+  <div class="card">
+    <div class="big">🎙️ Your voice</div>
+    <p class="muted" style="margin:6px 0 0">Record any of these and Storm Watch plays your recording instead of the computer voice. Tap ● to record, then tap again to stop. Skip any you don't want. Recordings stay in this browser only, so record them in the browser you'll leave Storm Watch open in.</p>
+    <label class="row" style="margin-top:10px"><input type="checkbox" id="fill" style="flex:0 0 auto !important"> Use the computer voice for the times and places (like "until 6 PM")</label>
+    <div id="voice"></div>
   </div>
 
   <div class="card">
@@ -171,11 +186,105 @@ function sayLine(text) {
     speechSynthesis.speak(u);
   });
 }
+// ---------------- your own recorded voice ----------------
+const PHRASES = [
+  ["start", "Storm watch is on."],
+  ["new", "New alert!"],
+  ["Tornado Warning", "Tornado warning"],
+  ["Tornado Watch", "Tornado watch"],
+  ["Severe Thunderstorm Warning", "Severe thunderstorm warning"],
+  ["Severe Thunderstorm Watch", "Severe thunderstorm watch"],
+  ["Flash Flood Warning", "Flash flood warning"],
+  ["Flash Flood Watch", "Flash flood watch"],
+  ["Flood Warning", "Flood warning"],
+  ["Flood Watch", "Flood watch"],
+  ["here", "...is in effect for our area."],
+  ["near", "...is in effect nearby."],
+  ["ended", "...has ended."],
+  ["stormy", "It's really stormy out there right now."],
+  ["clear", "No watches or warnings right now."],
+];
+if (cfg.fill === undefined) cfg.fill = true;
+$("fill").checked = cfg.fill;
+$("fill").onchange = () => { cfg.fill = $("fill").checked; save(); };
+const clips = new Map();
+function openDb() { return new Promise((res, rej) => { const r = indexedDB.open("stormwatch_voice", 1); r.onupgradeneeded = () => r.result.createObjectStore("clips"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function storeClip(key, blob) { // blob = null deletes it
+  const d = await openDb();
+  return new Promise((res, rej) => { const t = d.transaction("clips", "readwrite"); const s = t.objectStore("clips"); blob ? s.put(blob, key) : s.delete(key); t.oncomplete = res; t.onerror = () => rej(t.error); });
+}
+async function loadClips() {
+  try {
+    const d = await openDb();
+    await new Promise((res) => { const r = d.transaction("clips").objectStore("clips").openCursor(); r.onsuccess = () => { const c = r.result; if (c) { clips.set(c.key, c.value); c.continue(); } else res(); }; r.onerror = res; });
+  } catch (e) { log("⚠ This browser can't save recordings."); }
+  drawVoice();
+}
+function playClip(blob) {
+  return new Promise((done) => {
+    const url = URL.createObjectURL(blob), a = new Audio(url);
+    let fin = false; const end = () => { if (!fin) { fin = true; URL.revokeObjectURL(url); done(); } };
+    a.onended = end; a.onerror = end; a.play().catch(end); setTimeout(end, 12000);
+  });
+}
+let rec = null, recKey = null;
+async function record(key) {
+  if (rec) { const same = recKey === key; rec.stop(); if (same) return; }
+  try {
+    audio();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = [], r = new MediaRecorder(stream);
+    rec = r; recKey = key;
+    r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    r.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (rec === r) { rec = null; recKey = null; }
+      const b = new Blob(chunks, { type: r.mimeType || "audio/webm" });
+      if (b.size > 500) { clips.set(key, b); try { await storeClip(key, b); } catch (e) { log("⚠ Couldn't save that recording in this browser."); } playClip(b); }
+      drawVoice();
+    };
+    r.start();
+    drawVoice();
+    setTimeout(() => { if (rec === r) r.stop(); }, 8000); // 8 seconds max
+  } catch (e) { rec = null; recKey = null; drawVoice(); alert("Couldn't use the microphone. Let this page use the mic, then try again."); }
+}
+function drawVoice() {
+  const box = $("voice"); box.innerHTML = "";
+  for (const [key, text] of PHRASES) {
+    const row = document.createElement("div"); row.className = "vrow";
+    const say = document.createElement("div"); say.className = "say"; say.textContent = "“" + text + "”";
+    const ok = document.createElement("span"); ok.className = "ok"; ok.textContent = clips.has(key) ? "✔ yours" : "";
+    const rb = document.createElement("button"); const on = recKey === key;
+    rb.className = on ? "recording" : "rec"; rb.textContent = on ? "■ Stop" : "● Record"; rb.onclick = () => record(key);
+    row.append(say, ok, rb);
+    if (clips.has(key)) {
+      const pb = document.createElement("button"); pb.textContent = "▶"; pb.title = "Play"; pb.onclick = () => playClip(clips.get(key));
+      const db = document.createElement("button"); db.textContent = "🗑"; db.title = "Delete"; db.onclick = async () => { clips.delete(key); try { await storeClip(key, null); } catch (e) {} drawVoice(); };
+      row.append(pb, db);
+    }
+    box.appendChild(row);
+  }
+}
+loadClips();
+
+// A line is a list of parts: {clip, text, detail}. Recorded clips play in your voice; the rest is the computer voice.
+async function sayParts(parts) {
+  let buf = [];
+  const flush = async () => { if (buf.length) { const t = buf.join(" "); buf = []; await sayLine(t); } };
+  for (const p of parts) {
+    if (typeof p === "string") { buf.push(p); continue; }
+    if (p.clip && clips.has(p.clip)) { await flush(); await playClip(clips.get(p.clip)); continue; }
+    if (p.detail && !cfg.fill && clips.size) continue;
+    if (p.text) buf.push(p.text);
+  }
+  await flush();
+}
+const partsText = (parts) => (Array.isArray(parts) ? parts : [parts]).map((p) => typeof p === "string" ? p : p.text).join(" ");
 let talking = Promise.resolve();
 function announce(lines, kind) { // queue so announcements never talk over each other
   talking = talking.then(async () => {
     if (kind) await tone(kind);
-    for (const l of lines) { log("🔊 " + l); await sayLine(l); }
+    for (const l of lines) { log("🔊 " + partsText(l)); await sayParts(Array.isArray(l) ? l : [l]); }
   });
   return talking;
 }
@@ -222,14 +331,17 @@ async function getNow() {
 }
 const stormy = (n) => n && ([65, 67, 75, 82, 86, 95, 96, 99].includes(n.code) || n.gust >= 40);
 function counties(area) { const parts = area.split(";").map((s) => s.trim().replace(/,?\s*[A-Z]{2}$/, "")).filter(Boolean); return parts.length > 3 ? parts.slice(0, 3).join(", ") + " and nearby" : parts.join(", "); }
+const town = () => cfg.place.label.split(",")[0];
 function alertLine(a) {
-  const until = a.ends ? `, until ${clock(a.ends)}` : "";
-  return a.home ? `${a.event} in effect for ${cfg.place.label.split(",")[0]}${until}.` : `${a.event} nearby, for ${counties(a.area)}${until}.`;
+  const until = a.ends ? `until ${clock(a.ends)}.` : "";
+  return a.home
+    ? [{ clip: a.event, text: a.event }, { clip: "here", text: `in effect for ${town()},` }, { detail: true, text: until }]
+    : [{ clip: a.event, text: a.event }, { clip: "near", text: "nearby," }, { detail: true, text: `for ${counties(a.area)}, ${until}` }];
 }
 function nowLine(n) {
   let s = `Right now it's ${n.temp} degrees and ${n.text || "calm"}`;
   if (n.gust >= 25) s += `, with gusts up to ${n.gust} miles per hour`;
-  return s + ".";
+  return (stormy(n) ? [{ clip: "stormy", text: "It's really stormy out there." }] : []).concat([{ detail: true, text: s + "." }]);
 }
 function draw() {
   const top = alerts[0];
@@ -266,8 +378,8 @@ async function checkAll(fresh) {
     for (const g of gone) seen.delete(g.key);
     for (const a of al) seen.set(a.key, a);
     const lines = [];
-    if (!fresh) for (const a of fresh_) lines.push("New alert. " + alertLine(a));
-    for (const g of gone) if (g.home || NEAR_EVENTS.test(g.event)) lines.push(`The ${g.event}${g.home ? "" : " nearby"} has ended.`);
+    if (!fresh) for (const a of fresh_) lines.push([{ clip: "new", text: "New alert." }, ...alertLine(a)]);
+    for (const g of gone) if (g.home || NEAR_EVENTS.test(g.event)) lines.push([{ clip: g.event, text: "The " + g.event }, ...(g.home ? [] : [{ clip: "near", text: "nearby" }]), { clip: "ended", text: "has ended." }]);
     draw();
     if (fresh) { regular(); }
     else if (lines.length) { lastSpoken = Date.now(); announce(lines,fresh_.some((a) => isWarn(a.event)) ? "warn" : "chime"); }
@@ -283,13 +395,13 @@ $("start").onclick = () => {
   if (!cfg.place) { $("town").focus(); $("statusText").textContent = "Pick your town first"; return; }
   if (running) return;
   running = true; $("startCard").classList.add("hidden");
-  announce([`Storm watch is on for ${cfg.place.label.split(",")[0]}.`]);
+  announce([[{ clip: "start", text: `Storm watch is on for ${town()}.` }]]);
   checkAll(true);
   setInterval(() => checkAll(false), 60000);
   draw();
 };
-$("sayNow").onclick = () => { audio(); if (!running) return $("start").onclick(); regular(); if (!alerts.length && cfg.mode === "alerts") announce(["No watches or warnings right now."]); };
-$("test").onclick = () => { audio(); announce(["This is only a test. Tornado warning in effect for your area, until 5 30 PM."], "warn"); };
+$("sayNow").onclick = () => { audio(); if (!running) return $("start").onclick(); regular(); if (!alerts.length && !(now && (cfg.mode === "all" || (cfg.mode === "storms" && stormy(now))))) announce([[{ clip: "clear", text: "No watches or warnings right now." }]]); };
+$("test").onclick = () => { audio(); announce([["This is only a test.", { clip: "Tornado Warning", text: "Tornado warning" }, { clip: "here", text: "in effect for your area," }, { detail: true, text: "until 5 30 PM." }]], "warn"); };
 draw();
 </script>
 </body>
