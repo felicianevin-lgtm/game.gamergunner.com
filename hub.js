@@ -608,8 +608,13 @@
     } else {
       html += '<h2 class="row-title">All games</h2><div class="grid">' + byPlays.map(card).join("") + createCard + "</div>";
     }
-    var made = games.filter(function (g) { return !g.official; });
-    if (games.length >= 4) html += '<h2 class="row-title">Made by players</h2><div class="grid">' + made.slice(0, 12).map(card).join("") + createCard + "</div>";
+    if (games.length >= 4) { // every published game, not just a few
+      var newest = function (a, b) { return (b.created || 0) - (a.created || 0); };
+      var official = games.filter(function (g) { return g.official; }).sort(newest);
+      var made = games.filter(function (g) { return !g.official; }).sort(newest);
+      html += '<h2 class="row-title">GunnerVerse games <small>' + official.length + '</small></h2><div class="grid">' + official.map(card).join("") + "</div>";
+      html += '<h2 class="row-title">Made by players <small>' + made.length + '</small></h2><div class="grid">' + made.map(card).join("") + createCard + "</div>";
+    }
     html += '<footer class="foot"><a href="about.html">About GunnerVerse</a><a href="about.html#parents">For parents</a>' +
       '<a href="https://gamergunner.com" target="_blank" rel="noopener">Merch shop</a><a href="https://www.youtube.com/@GamerGunner" target="_blank" rel="noopener">YouTube</a>' +
       "<span>© " + new Date().getFullYear() + " Gamer Gunner</span></footer>";

@@ -119,7 +119,7 @@ export function openPublish(ui) {
         $("pbErr").textContent = {
           signin: "Your GunnerVerse account wasn't found. Sign up again on the home page.", banned: "This account can't publish games.",
           title: "Give your game a title (at least 3 letters, no links).", thumb: "That picture is too big or not a picture. Try another one.",
-          toobig: "Your game is too big to publish. Try removing some things.", toomany: "You can publish up to 20 games. Unpublish one first.",
+          toobig: "Your game is too big to publish. Try removing some things.", toomany: "Couldn't publish that one. Try again.",
           slowdown: "That's a lot of publishing! Wait a few minutes and try again.", notyours: "That game isn't yours anymore. Press Publish again to make it a new game.",
           game: "Something's wrong with this game. Try saving and publishing again.",
         }[r.e] || "Publishing didn't work. Try again.";
