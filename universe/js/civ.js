@@ -33,6 +33,14 @@ const BLD = [
   { geo: g(new THREE.BoxGeometry(0.45, 3, 0.45), 1.5), color: 0xc8d8ea, emissive: 0x403818 }, // taller towers
   { geo: g(new THREE.ConeGeometry(0.3, 3.6, 6), 1.8), color: 0xbfefff, emissive: 0x2a6a80 }, // starship spire
 ];
+// small homes that sit around each town (by age band)
+const HOUSE = [
+  { geo: g(new THREE.ConeGeometry(0.32, 0.5, 5), 0.25), color: 0x7a5a3a }, // tent / hut
+  { geo: g(new THREE.BoxGeometry(0.5, 0.4, 0.5), 0.2), color: 0xd8c8a0 }, // mud-brick house
+  { geo: g(new THREE.BoxGeometry(0.55, 0.5, 0.5), 0.25), color: 0xb07050 }, // brick house
+  { geo: g(new THREE.BoxGeometry(0.5, 1.1, 0.5), 0.55), color: 0x8aa0b8, emissive: 0x201c10 }, // apartment block
+];
+const houseOf = (age) => (age <= 0 ? 0 : age <= 3 ? 1 : age <= 6 ? 2 : 3);
 const ALIEN_BLD = [
   { geo: g(new THREE.SphereGeometry(0.5, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0), color: 0x6a3a8a, emissive: 0x200a30 },
   { geo: g(new THREE.ConeGeometry(0.35, 1.6, 5), 0.8), color: 0x3fd3a5, emissive: 0x0a3020 },
@@ -71,7 +79,7 @@ export class Civ {
       uniforms: { uSun: { value: new THREE.Vector3(1e5, 0, 0) }, uCenter: { value: new THREE.Vector3() }, uScale: { value: 500 }, uHasSun: { value: 0 } } });
     this.lights = new THREE.Points(this.lightGeo, this.lightMat); this.lights.frustumCulled = false;
     this.group.add(this.lights);
-    this.inst = null; this.instKind = -1;
+    this.inst = null; this.meshes = new Map(); // one InstancedMesh per building shape
     // satellites (Space Age and later)
     this.sats = new THREE.Group(); body.tilt.add(this.sats);
     if (!this.settle.length) this.firstHome();
@@ -134,7 +142,7 @@ export class Civ {
 
   grow() {
     const P = this.body.planet, { nbStart, nb, n } = P.T;
-    const have = new Set(this.settle);
+    const have = new Set(); for (const c of this.body.civs || [this]) for (const i of c.settle) have.add(i); // other species' towns are taken too
     // Explorers (Age of Exploration and later) sometimes sail to a whole new continent.
     if (this.age >= 5 && this.r() < 0.18) { const i = this.hab[Math.floor(this.r() * this.hab.length)]; if (!have.has(i)) { this.settle.push(i); this.dirty = true; return; } }
     for (let tries = 0; tries < 12; tries++) {
@@ -155,48 +163,83 @@ export class Civ {
     piv.add(s); this.sats.add(piv);
   }
 
+  mesh(key, b, n) {
+    let m = this.meshes.get(key);
+    if (!m || m.userData.n < n) {
+      if (m) { this.group.remove(m); m.dispose(); }
+      m = new THREE.InstancedMesh(b.geo, bldMat(b), n); m.userData.n = n; m.frustumCulled = false;
+      this.meshes.set(key, m); this.group.add(m);
+    }
+    m.userData.used = 0; return m;
+  }
+  setVisible(v) { for (const m of this.meshes.values()) m.visible = v; }
   rebuild() {
     this.dirty = false; this.rebuildT = 0.3;
-    const P = this.body.planet, d = P.T.dirs, h = P.h;
+    const P = this.body.planet, d = P.T.dirs, h = P.h, age = this.age;
     const list = this.alien ? ALIEN_BLD : BLD;
-    const kind = this.alien ? Math.min(2, Math.floor(this.age / 3.4)) : this.age;
-    const b = list[kind];
-    if (!this.inst || this.instKind !== kind) {
-      if (this.inst) { this.group.remove(this.inst); this.inst.dispose(); }
-      this.inst = new THREE.InstancedMesh(b.geo, bldMat(b), this.maxS); this.instKind = kind;
-      this.group.add(this.inst);
-    }
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const base = 0.0065 * (this.alien ? 1.1 : 1);
+    const mainKind = this.alien ? Math.min(2, Math.floor(age / 3.4)) : age;
+    for (const m of this.meshes.values()) m.userData.used = 0;
+    const get = (key, b, n) => { const m = this.meshes.get(key); if (m && m.userData.n >= n) return m; const nm = this.mesh(key, b, n); return nm; };
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), w = new THREE.Vector3(), t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), sc = new THREE.Vector3();
+    const base = 0.0075 * (this.alien ? 1.1 : 1);
     const pos = this.lightGeo.attributes.position.array, col = this.lightGeo.attributes.aColor.array, siz = this.lightGeo.attributes.aSize.array;
-    const lc = new THREE.Color(this.alien ? ALIEN_LIGHT[this.age] : AGES[this.age].light);
-    const per = this.age >= 7 ? 4 : this.age >= 6 ? 2 : 1;
-    const ls = AGES[this.age].lsize * 0.026 * this.body.size;
+    const lc = new THREE.Color(this.alien ? ALIEN_LIGHT[age] : AGES[age].light);
+    const per = age >= 7 ? 4 : age >= 6 ? 2 : 1;
+    const ls = AGES[age].lsize * 0.026 * this.body.size;
+    const N = this.maxS;
     let L = 0;
-    const rr = rng(this.settle.length * 31 + this.age);
-    this.settle.forEach((i, k) => {
-      const r = 1 + Math.max(0, h[i]) * AMP;
+    const rr = rng(this.settle.length * 31 + age);
+    this.settle.forEach((i) => {
+      const r0 = 1 + Math.max(0, h[i]) * AMP;
       v.set(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]);
+      const hash = ((i * 2654435761) >>> 0) / 4294967296;
+      // most towns show today's buildings; some keep an old landmark (a pyramid, temple or castle) from the past
+      let kind = mainKind;
+      if (!this.alien && age >= 3 && hash < 0.16) kind = 2 + Math.floor(hash / 0.16 * Math.min(3, age - 2));
+      const b = list[kind];
+      const s = base * (0.8 + ((i * 7919) % 100) / 250) * (kind === 2 && kind !== age ? 1.5 : 1);
+      const sy = !this.alien && kind >= 7 ? 0.6 + ((i * 31) % 10) / 14 : 1;
       q.setFromUnitVectors(up, v); q2.setFromAxisAngle(up, (i * 2.399) % 6.283); q.multiply(q2);
-      const s = base * (0.75 + ((i * 7919) % 100) / 200);
-      sc.set(s, s * (this.age >= 7 ? 0.6 + ((i * 31) % 10) / 14 : 1), s);
-      M.compose(v.clone().multiplyScalar(r * 0.998), q, sc);
-      this.inst.setMatrixAt(k, M);
+      sc.set(s, s * sy, s); M.compose(w.copy(v).multiplyScalar(r0 * 0.998), q, sc);
+      const m = get("b" + kind, b, N); if (m.userData.used < m.userData.n) m.setMatrixAt(m.userData.used++, M);
+      // little homes around the town
+      t1.set(Math.abs(v.y) < 0.9 ? 0 : 1, Math.abs(v.y) < 0.9 ? 1 : 0, 0).cross(v).normalize(); t2.copy(v).cross(t1);
+      const nh = this.alien ? 2 : 1 + Math.min(3, Math.floor(age / 2));
+      const hb = this.alien ? ALIEN_BLD[0] : HOUSE[houseOf(age)];
+      const hm = get(this.alien ? "ah" : "h" + houseOf(age), hb, N * 4);
+      for (let k = 0; k < nh && hm.userData.used < hm.userData.n; k++) {
+        const ang = hash * 40 + k * 2.1, rad = 0.006 + 0.004 * ((k * 0.37 + hash) % 1);
+        const dir = t1.clone().multiplyScalar(Math.cos(ang) * rad).addScaledVector(t2, Math.sin(ang) * rad).add(v).normalize();
+        q.setFromUnitVectors(up, dir); q2.setFromAxisAngle(up, ang); q.multiply(q2);
+        const hs = base * (0.55 + 0.2 * ((k * 13 + i) % 5) / 5);
+        sc.set(hs, hs * (age >= 7 && !this.alien ? 0.7 + ((k + i) % 4) * 0.3 : 1), hs);
+        M.compose(w.copy(dir).multiplyScalar(r0 * 0.998), q, sc);
+        hm.setMatrixAt(hm.userData.used++, M);
+      }
       for (let j = 0; j < per && L < this.maxS * 4; j++, L++) {
         const jx = j ? (rr() - 0.5) * 0.06 : 0, jy = j ? (rr() - 0.5) * 0.06 : 0, jz = j ? (rr() - 0.5) * 0.06 : 0;
-        const x = v.x + jx, y = v.y + jy, z = v.z + jz, l = Math.hypot(x, y, z), rl = (r + 0.006) / l;
+        const x = v.x + jx, y = v.y + jy, z = v.z + jz, l = Math.hypot(x, y, z), rl = (r0 + 0.006) / l;
         pos[L * 3] = x * rl; pos[L * 3 + 1] = y * rl; pos[L * 3 + 2] = z * rl;
         col[L * 3] = lc.r; col[L * 3 + 1] = lc.g; col[L * 3 + 2] = lc.b;
         siz[L] = ls * (j ? 0.7 : 1);
       }
     });
-    this.inst.count = this.settle.length;
-    this.inst.instanceMatrix.needsUpdate = true;
-    this.inst.computeBoundingSphere();
+    for (const m of this.meshes.values()) { m.count = m.userData.used; m.instanceMatrix.needsUpdate = true; }
     this.lightGeo.setDrawRange(0, L);
     this.lightGeo.attributes.position.needsUpdate = true;
     this.lightGeo.attributes.aColor.needsUpdate = true;
     this.lightGeo.attributes.aSize.needsUpdate = true;
+  }
+
+  // the town with the most neighbors: the best place to look at what they built
+  bigCity() {
+    const d = this.body.planet.T.dirs, S = this.settle; let best = S[0], bn = -1;
+    for (let a = 0; a < S.length; a += Math.max(1, Math.floor(S.length / 80))) {
+      const i = S[a]; let n = 0;
+      for (const j of S) if (d[i * 3] * d[j * 3] + d[i * 3 + 1] * d[j * 3 + 1] + d[i * 3 + 2] * d[j * 3 + 2] > 0.992) n++;
+      if (n > bn) { bn = n; best = i; }
+    }
+    return best;
   }
 
   // a meteor hit: settlements near the impact are wiped out
@@ -211,7 +254,7 @@ export class Civ {
 
   dispose() {
     this.group.removeFromParent(); this.sats.removeFromParent();
-    if (this.inst) this.inst.dispose();
+    for (const m of this.meshes.values()) m.dispose();
     this.lightGeo.dispose(); this.lightMat.dispose();
   }
   serialize() { return { species: this.species, t: this.t, pop: this.pop, settle: this.settle }; }

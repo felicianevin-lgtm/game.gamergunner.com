@@ -109,3 +109,6 @@ body.phone .logo { font-size:26px; }
 @media (max-width:700px) { body.pc #panel, body.pc #editBar { width:280px; } }
 
 body.pc.side #hint { left:calc((100% - 344px) / 2); max-width:min(480px, calc(100% - 380px)); }
+
+.civ { margin-bottom:10px; }
+.civ + .civ { border-top:1px solid rgba(255,255,255,.12); padding-top:10px; }

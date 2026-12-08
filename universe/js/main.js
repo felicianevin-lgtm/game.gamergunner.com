@@ -87,18 +87,22 @@ const SUN_COLORS = [0xffd36b, 0xffa040, 0xff5a3a, 0xf4f6ff, 0x8ab8ff, 0xff7ad9, 
 function makeSun(o) {
   const b = baseBody("sun", o);
   b.bright = o.bright ?? 1;
+  b.aging = o.aging ?? true; b.age = o.age ?? 0; b.life = o.life ?? lifeFor(b); b.swell = 1; b.redden = 0;
   b.core = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   b.g1 = sprite(GLOW, b.color, 1, 0.95); b.g2 = sprite(GLOW, b.color, 1, 0.35);
   b.root.add(b.core, b.g1, b.g2);
   styleSun(b); updateLights();
   return b;
 }
+// how long a star lives, in game seconds (big stars burn out fast, small ones last ages)
+const lifeFor = (b) => Math.round(7000 * Math.pow(6 / Math.max(1.5, b.size), 1.3));
+const RED_GIANT = new THREE.Color(0xff3a1a);
 function styleSun(b) {
-  const c = new THREE.Color(b.color);
-  b.core.material.color.copy(c).lerp(new THREE.Color(0xffffff), 0.45);
-  b.core.scale.setScalar(b.size);
-  b.g1.material.color.copy(c); b.g1.scale.setScalar(b.size * 4.2);
-  b.g2.material.color.copy(c); b.g2.scale.setScalar(b.size * 11 * Math.min(1.6, b.bright));
+  const c = new THREE.Color(b.color).lerp(RED_GIANT, b.redden || 0), S = b.size * (b.swell || 1);
+  b.core.material.color.copy(c).lerp(new THREE.Color(0xffffff), 0.45 * (1 - (b.redden || 0)));
+  b.core.scale.setScalar(S);
+  b.g1.material.color.copy(c); b.g1.scale.setScalar(S * 4.2);
+  b.g2.material.color.copy(c); b.g2.scale.setScalar(S * 11 * Math.min(1.6, b.bright));
   if (b.light) { b.light.color.copy(c).lerp(new THREE.Color(0xffffff), 0.35); b.light.intensity = 2.6 * b.bright; }
 }
 function updateLights() {
@@ -119,11 +123,14 @@ function makeBlackHole(o) {
   b.disk.rotation.x = -Math.PI / 2 + 0.35;
   b.halo = sprite(GLOW, 0xff8a40, 1, 0.3);
   b.ring = sprite(RINGTEX, 0xffd0a0, 1, 0.8);
-  b.root.add(b.core, b.disk, b.halo, b.ring);
+  b.pull = o.pull ?? 1;
+  b.zone = new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 128, 1), new THREE.MeshBasicMaterial({ color: 0xff6a3a, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false }));
+  b.zone.rotation.x = -Math.PI / 2; b.zone.visible = false;
+  b.root.add(b.core, b.disk, b.halo, b.ring, b.zone);
   styleHole(b);
   return b;
 }
-function styleHole(b) { b.core.scale.setScalar(b.size); b.disk.scale.setScalar(b.size); b.halo.scale.setScalar(b.size * 9); b.ring.scale.setScalar(b.size * 2.3); }
+function styleHole(b) { if (b.zone) b.zone.scale.setScalar(pullRange(b)); b.core.scale.setScalar(b.size); b.disk.scale.setScalar(b.size); b.halo.scale.setScalar(b.size * 9); b.ring.scale.setScalar(b.size * 2.3); }
 
 // ---- planets & moons ----
 const WATER_COLORS = [0x2c7fd6, 0x1fb5a8, 0x3a9a4a, 0xff4fa3, 0x7a4fd8, 0xc0303a, 0xe0e8ff];
@@ -131,7 +138,7 @@ const ATMO_COLORS = [0x6fb7ff, 0xffa060, 0x7dffb0, 0xc08bff, 0xff7ad9, 0xffffff]
 const RING_COLORS = [0xd8c09a, 0xbfe6ff, 0xc9a0ff, 0xff9a6a, 0x9a9a9a];
 function makePlanet(o) {
   const b = baseBody("planet", { size: 2.5, ...o });
-  b.isMoon = !!o.isMoon; b.kind = o.kind || "earth";
+  b.isMoon = !!o.isMoon; b.kind = o.kind || "earth"; b.met = !!o.met;
   const detail = o.planet?.detail ?? (b.isMoon ? Q.moonDetail : Q.detail);
   b.planet = o.planet ? Planet.from(o.planet) : new Planet({ detail, seed: (Math.random() * 1e6) | 0, kind: b.kind, waterColor: o.water ?? (b.kind === "alien" ? 0xff4fa3 : b.kind === "lava" ? 0xc0303a : 0x2c7fd6) });
   b.tilt = new THREE.Group(); b.tilt.rotation.z = o.tiltZ ?? (Math.random() - 0.5) * 0.7;
@@ -144,7 +151,8 @@ function makePlanet(o) {
   b.atmo = sprite(GLOW, 0xffffff, 1, 0.5); b.root.add(b.atmo);
   b.ringColor = o.ringColor ?? null; b.ringSeed = o.ringSeed ?? ((Math.random() * 1e6) | 0);
   stylePlanet(b);
-  if (o.civ) b.civ = new Civ(b, o.civ.species, { ...o.civ, maxS: Q.maxS });
+  b.civs = [];
+  for (const c of o.civs || (o.civ ? [o.civ] : [])) { const cv = new Civ(b, c.species, { ...c, maxS: Q.maxS }); if (cv.settle.length) b.civs.push(cv); else cv.dispose(); }
   return b;
 }
 function stylePlanet(b) {
@@ -259,14 +267,19 @@ function removeBody(b, quiet) {
     if (c.isMoon || c.type === "station" || c.type === "belt") removeBody(c, true);
     else { c.pos.copy(wpos(c)); c.parent = null; }
   }
-  if (b.civ) { b.civ.dispose(); b.civ = null; }
+  killLife(b);
   b.root.removeFromParent(); b.tail?.removeFromParent();
   bodies = bodies.filter((x) => x !== b); byId.delete(b.id);
+  if (visit && visit.b === b) endVisit();
   if (sel === b) select(null);
+  if (follow === b) { follow = null; fly = null; }
   if (b.type === "sun") updateLights();
   dirty = true;
   if (!quiet) toast("🗑️ Removed " + b.name);
 }
+
+const civOf = (b, sp) => (b.civs || []).find((c) => c.species === sp);
+function killLife(b, species) { if (!b.civs) return; for (const c of b.civs.slice()) if (!species || c.species === species) { c.dispose(); b.civs.splice(b.civs.indexOf(c), 1); } }
 
 // ---------------- effects: rockets, starships, meteors, flashes ----------------
 const fx = [];
@@ -285,7 +298,7 @@ function spawnRocket(civ, i) {
 }
 function spawnStarship(civ) {
   const from = civ.body;
-  const options = bodies.filter((p) => p.type === "planet" && p !== from && !p.civ && habitableCount(p, civ.species) > 8);
+  const options = bodies.filter((p) => p.type === "planet" && p !== from && !civOf(p, civ.species) && habitableCount(p, civ.species) > 8);
   if (!options.length) return;
   options.sort((a, c) => wpos(a).distanceTo(wpos(from)) - wpos(c).distanceTo(wpos(from)));
   const to = options[Math.floor(Math.random() * Math.min(3, options.length))];
@@ -313,18 +326,27 @@ function meteorStrike(b) {
 }
 function flash(pos, color, size, life = 1) { const s = sprite(GLOW, color, size, 1); s.position.copy(pos); scene.add(s); fx.push({ kind: "flash", obj: s, life, max: life, size }); }
 function supernova(b) {
-  toast("💥 SUPERNOVA!", `${b.name} exploded and collapsed into a black hole!`);
-  flash(wpos(b).clone(), 0xffffff, b.size * 40, 2.5);
+  const big = b.size >= 7, base = b.name.replace(/ Prime$/, "");
+  toast("💥 SUPERNOVA!", big ? `${b.name} exploded and collapsed into a black hole!` : `${b.name} exploded! All that's left is a tiny white dwarf inside a glowing cloud.`);
+  const wp = wpos(b).clone();
+  flash(wp, 0xffffff, b.size * (b.swell || 1) * 40, 2.5);
   for (const p of bodies) if (p.type === "planet" && (p.parent === b.id || descendsFrom(p, b))) {
-    if (p.civ) { toast("💀 " + p.name, "Everyone there was wiped out by the blast."); p.civ.dispose(); p.civ = null; }
+    if (p.civs.length) { toast("💀 " + p.name, "Everyone there was wiped out by the blast."); killLife(p); }
     const P = p.planet; for (let i = 0; i < P.T.n; i++) if (P.m[i] !== GAS && P.h[i] >= 0) P.m[i] = P.h[i] > 0.4 ? 11 : 5;
     P.refresh();
   }
-  const o = { id: b.id, name: b.name.replace(/ Prime$/, "") + " Remnant", pos: wpos(b).toArray(), parent: b.parent, size: Math.max(2, b.size * 0.6) };
-  const wasSel = sel === b;
+  const o = { id: b.id, pos: wp.toArray(), parent: b.parent, r: b.r, ang: b.ang, inc: b.inc };
+  const wasSel = sel === b, wasFollow = follow === b;
   b.root.removeFromParent(); bodies = bodies.filter((x) => x !== b); byId.delete(b.id); updateLights();
-  const h = makeBlackHole(o);
+  let h;
+  if (big) h = makeBlackHole({ ...o, name: base + " Remnant", size: Math.max(2, b.size * 0.6), pull: 0.3 });
+  else {
+    makeNebula({ name: base + " Nebula", color: b.color, size: Math.max(40, b.size * 16), pos: o.pos });
+    h = makeSun({ ...o, name: base + " Dwarf", color: 0xf4f6ff, size: 1.6, bright: 0.55, aging: false });
+  }
+  if (wasFollow) follow = h;
   if (wasSel) select(h);
+  updateHint();
 }
 
 function updateFx(rdt, sdt) {
@@ -338,9 +360,9 @@ function updateFx(rdt, sdt) {
         const sp = Math.max(8, L * 0.6) * Math.max(1, speed * 0.25);
         if (L < f.to.size * 1.2) {
           f.life = 0;
-          if (!f.to.civ && byId.has(f.to.id)) {
+          if (!civOf(f.to, f.species) && byId.has(f.to.id)) {
             const c = new Civ(f.to, f.species, { t: 8, pop: 5e4, maxS: Q.maxS });
-            if (c.settle.length) { f.to.civ = c; toast(`🛬 Colony founded on ${f.to.name}!`, `${f.species === "alien" ? "Aliens" : "People"} from ${f.from} landed and started a new home.`); if (sel === f.to) showPanel(); }
+            if (c.settle.length) { f.to.civs.push(c); toast(`🛬 Colony founded on ${f.to.name}!`, `${f.species === "alien" ? "Aliens" : "People"} from ${f.from} landed and started a new home.`); if (sel === f.to) showPanel(); }
             else c.dispose();
           }
         } else { f.obj.lookAt(tgt); f.obj.position.addScaledVector(d.normalize(), Math.min(L, sp * rdt)); f.life -= rdt; }
@@ -355,9 +377,9 @@ function updateFx(rdt, sdt) {
       if (k >= 1) {
         f.life = 0;
         f.body.planet.crater(f.dir, 0.2, 10); f.body.planet.refresh();
-        if (f.body.civ) f.body.civ.impact(f.dir, 0.2);
+        for (const c of f.body.civs) c.impact(f.dir, 0.2);
         flash(f.obj.position.clone(), 0xffb060, f.body.size * 3, 1.2);
-        toast("💥 Impact on " + f.body.name, f.body.civ ? "Cities near the crater were destroyed." : "It left a giant lava crater.");
+        toast("💥 Impact on " + f.body.name, f.body.civs.length ? "Cities near the crater were destroyed." : "It left a giant lava crater.");
       } else f.life = 1;
     } else if (f.kind === "flash") { f.life -= rdt; const k = Math.max(0, f.life / f.max); f.obj.material.opacity = k; f.obj.scale.setScalar(f.size * (1.6 - k * 0.6)); }
     if (f.life <= 0) { f.obj.removeFromParent(); fx.splice(i, 1); }
@@ -385,7 +407,7 @@ function toast(title, text) {
 }
 function updateHint() {
   let h = "";
-  const suns = bodies.some(isStar), planets = bodies.some((b) => b.type === "planet"), life = bodies.some((b) => b.civ);
+  const suns = bodies.some(isStar), planets = bodies.some((b) => b.type === "planet"), life = bodies.some((b) => b.civs?.length);
   if (placing) h = "";
   else if (editing) h = dev === "phone" ? "Pick a material, then drag on the planet to paint it. Tap ✋ to look around." : "Pick a material, then drag on the planet to paint it. Right-drag to turn the planet.";
   else if (!bodies.length) h = "Your universe is empty! Tap ☀️ Sun below, then tap in space to put it there.";
@@ -400,8 +422,57 @@ function updateHint() {
 // ---------------- selecting ----------------
 const selMark = sprite(RINGTEX, 0x7cc4ff, 1, 0.55, false);
 selMark.visible = false;
-let follow = null, followPrev = new THREE.Vector3(), fly = null;
+let follow = null, followPrev = new THREE.Vector3(), fly = null, visit = null;
+// Point "up" somewhere else (standing on a planet, up is away from its middle). OrbitControls keeps its own copy.
+const UPY = new THREE.Vector3(0, 1, 0);
+function setUp(x, y, z) {
+  if (x.isVector3) camera.up.copy(x); else camera.up.set(x, y, z);
+  if (controls._quat) { controls._quat.setFromUnitVectors(camera.up, UPY); controls._quatInverse.copy(controls._quat).invert(); }
+}
+// Fly down close to a planet's biggest town so you can see what they built.
+function startVisit(b, c) {
+  if (!c.settle.length) return;
+  const i = c.bigCity(), d = b.planet.T.dirs;
+  const n = new THREE.Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]);
+  const h = 1 + Math.max(0, b.planet.h[i]) * 0.09;
+  const t1 = new THREE.Vector3(0, 1, 0).cross(n); if (t1.lengthSq() < 0.01) t1.set(1, 0, 0); t1.normalize();
+  const spot = n.clone().multiplyScalar(h);                                     // the town, in the planet's own space
+  const eye = spot.clone().addScaledVector(n, 0.07).addScaledVector(t1, 0.16); // low over the ground, a bit to the side
+  follow = null; fly = null;
+  visit = { b, civ: c, spot, eye, t: 0, fromT: controls.target.clone(), fromP: camera.position.clone(), q: new THREE.Quaternion() };
+  camera.near = 0.004; camera.updateProjectionMatrix();
+  toast(c.alien ? "👽 Visiting the aliens' towns" : "🏙️ Visiting their towns", "Drag to look around. Zoom out or press ⬆️ Back to space to leave.");
+  if (sel === b) showPanel();
+}
+function endVisit(flyBack) {
+  const b = visit?.b; visit = null;
+  camera.near = 0.05; camera.updateProjectionMatrix();
+  if (flyBack && b && byId.has(b.id)) focus(b);
+  if (b && sel === b) showPanel();
+}
+function visitStep(rdt) {
+  const v = visit, b = v.b, mesh = b.planet.mesh;
+  mesh.updateWorldMatrix(true, false);
+  const spotW = mesh.localToWorld(v.spot.clone()), q = mesh.getWorldQuaternion(new THREE.Quaternion());
+  if (v.t < 1) { // fly down
+    v.t = Math.min(1, v.t + rdt / 1.4);
+    const k = v.t < 0.5 ? 4 * v.t * v.t * v.t : 1 - Math.pow(-2 * v.t + 2, 3) / 2;
+    const eyeW = mesh.localToWorld(v.eye.clone());
+    controls.target.lerpVectors(v.fromT, spotW, k);
+    camera.position.lerpVectors(v.fromP, eyeW, k);
+    setUp(spotW.clone().sub(wpos(b)).normalize());
+    v.q.copy(q);
+  } else { // ride along with the spinning planet
+    const dq = q.clone().multiply(v.q.clone().invert());
+    const off = camera.position.clone().sub(controls.target).applyQuaternion(dq);
+    controls.target.copy(spotW); camera.position.copy(spotW).add(off);
+    setUp(spotW.clone().sub(wpos(b)).normalize());
+    v.q.copy(q);
+    if (off.length() > b.size * 1.5) { endVisit(); follow = b; followPrev.copy(wpos(b)); setUp(0, 1, 0); }
+  }
+}
 function select(b, doFocus) {
+  if (visit && b !== visit.b) { endVisit(); setUp(0, 1, 0); }
   sel = b;
   selMark.visible = !!b && b.type !== "belt";
   if (!b) { follow = null; fly = null; $("panel").classList.add("hidden"); updateHint(); return; }
@@ -409,6 +480,8 @@ function select(b, doFocus) {
   showPanel(); updateHint();
 }
 function focus(b, dist) {
+  if (visit) { endVisit(); }
+  setUp(0, 1, 0);
   follow = b;
   const d = dist ?? (b.type === "belt" ? b.r * 2.2 : b.type === "nebula" ? b.size * 2.2 : Math.max(b.size * (b.type === "sun" ? 5 : 5.5), 4));
   fly = { t: 0, fromT: controls.target.clone(), off: camera.position.clone().sub(controls.target), toDist: d };
@@ -470,13 +543,16 @@ function showPanel() {
       slider("Tilt", -1.2, 1.2, 0.02, () => b.tilt.rotation.z, (v) => (b.tilt.rotation.z = v), (v) => Math.round(v * 57.3) + "°")));
   } else if (b.type === "sun") {
     body.appendChild(sec("Look",
-      slider("Size", 1, 25, 0.1, () => b.size, (v) => { b.size = v; styleSun(b); }),
+      slider("Size", 1, 25, 0.1, () => b.size, (v) => { const k = b.age / b.life; b.size = v; b.life = lifeFor(b); b.age = k * b.life; styleSun(b); }),
       slider("Brightness", 0.2, 2.5, 0.05, () => b.bright, (v) => { b.bright = v; styleSun(b); }, (v) => (+v).toFixed(2) + "×"),
       el("div", "lab", "Color"), swatches(SUN_COLORS, () => b.color, (c) => { b.color = c; styleSun(b); })));
-    body.appendChild(sec("Danger zone", btn("💥 Supernova!", () => supernova(b), "danger"), el("div", "desc", "Blows up the star. It turns into a black hole and scorches every world around it.")));
+    const sb = el("div"); sb.id = "starBox"; fillStar(b, sb);
+    body.appendChild(sec("Star life", sb));
+    body.appendChild(sec("Danger zone", btn("💥 Supernova!", () => supernova(b), "danger"), el("div", "desc", "Blows up the star right now. Big stars (size 7 and up) collapse into a black hole. Smaller ones leave a glowing cloud and a tiny white dwarf. Every world around it gets scorched.")));
   } else if (b.type === "blackhole") {
-    body.appendChild(sec("Look", slider("Size", 1, 20, 0.1, () => b.size, (v) => { b.size = v; styleHole(b); })));
-    body.appendChild(el("div", "desc", "Planets and comets can orbit black holes too. Drop one near it!"));
+    body.appendChild(sec("Look", slider("Size", 1, 30, 0.1, () => b.size, (v) => { b.size = v; styleHole(b); })));
+    body.appendChild(sec("Gravity", slider("Pull strength", 0, 3, 0.05, () => b.pull, (v) => { b.pull = v; styleHole(b); }, (v) => (+v ? (+v).toFixed(2) + "×" : "Off")),
+      el("div", "desc", "Anything inside the orange circle gets pulled in and swallowed: stars, planets, moons, comets, even other black holes. It grows bigger every time it eats. Turn the pull to Off to make it safe.")));
   } else if (b.type === "comet") {
     body.appendChild(sec("Look", slider("Size", 0.2, 3, 0.05, () => b.size, (v) => { b.size = v; styleComet(b); })));
     body.appendChild(sec("Orbit",
@@ -501,6 +577,81 @@ function showPanel() {
   }
 }
 
+function starYears(b, age) { const y = (age / Math.max(1, b.life)) * b.life * 1.4e6; return y >= 1e9 ? (y / 1e9).toFixed(1) + " billion years" : y >= 1e6 ? Math.round(y / 1e6) + " million years" : Math.round(y).toLocaleString() + " years"; }
+function fillStar(b, w) {
+  w.innerHTML = "";
+  if (!b.aging) {
+    w.append(el("div", "agebig", "♾️ Lives forever"), el("div", "desc", "This star will never get old or explode on its own."));
+    w.append(btn("⏳ Let it age", () => { b.aging = true; fillStar(b, w); dirty = true; }));
+    return;
+  }
+  const k = Math.min(1, b.age / b.life);
+  const stage = k < 0.25 ? ["🌟", "Young star"] : k < 0.7 ? ["☀️", "Middle-aged star"] : k < 0.86 ? ["🟠", "Old star"] : ["🔴", "Red giant! About to explode!"];
+  w.append(el("div", "agebig", stage[0] + " " + stage[1]));
+  const st = el("div", "stat");
+  st.append(el("i", null, "Age"), el("span", null, starYears(b, b.age)), el("i", null, "Lifetime"), el("span", null, starYears(b, b.life)));
+  w.appendChild(st);
+  const bar = el("div", "bar"), f = el("div"); f.style.width = Math.round(k * 100) + "%"; if (k > 0.86) f.style.background = "linear-gradient(90deg,#ff9a3a,#ff3a1a)"; bar.appendChild(f); w.appendChild(bar);
+  w.appendChild(el("div", "desc", "When a star runs out of fuel, it swells up red and then explodes. Big stars burn out faster."));
+  const r = el("div", "row");
+  r.append(btn("♾️ Make it live forever", () => { b.aging = false; b.swell = 1; b.redden = 0; styleSun(b); fillStar(b, w); dirty = true; }), btn("⏩ Make it old", () => { b.age = Math.max(b.age, b.life * 0.87); fillStar(b, w); dirty = true; }));
+  w.appendChild(r);
+}
+function ageStars(sdt) {
+  if (!sdt) return;
+  const boom = [];
+  for (const b of bodies) if (b.type === "sun" && b.aging && b.life > 0) {
+    b.age += sdt;
+    const k = b.age / b.life;
+    if (k > 0.86) {
+      const e = Math.min(1, (k - 0.86) / 0.14);
+      b.swell = 1 + e * 0.8; b.redden = Math.pow(e, 0.5) * 0.9; styleSun(b);
+      if (!b.warned) { b.warned = true; toast(`🔴 ${b.name} is turning into a red giant!`, "It's running out of fuel. Soon it will explode in a supernova!"); }
+    } else if (b.swell !== 1) { b.swell = 1; b.redden = 0; b.warned = false; styleSun(b); }
+    if (k >= 1) boom.push(b);
+  }
+  for (const b of boom) if (byId.has(b.id)) supernova(b);
+}
+
+// ---------- black holes pull things in ----------
+const pullRange = (h) => h.size * 18 * Math.sqrt(Math.max(0.05, h.pull));
+function gravity(sdt) {
+  if (!sdt) return;
+  for (const h of bodies.filter((x) => x.type === "blackhole" && x.pull > 0)) {
+    if (!byId.has(h.id) || h.held) continue;
+    const hp = wpos(h), R = pullRange(h);
+    for (const b of bodies.slice()) {
+      if (b === h || b.held || moving === b || !byId.has(b.id) || b.type === "nebula" || b.type === "ufo") continue;
+      if (b.parent === h.id) { // orbits shrink: it spirals in
+        const r = b.type === "comet" ? b.a * (1 - b.e) : b.r;
+        if (r > R) continue;
+        const k = 0.35 * h.pull * h.size * Math.pow(Math.min(1, (h.size * 5) / Math.max(1, r)), 1.2) * sdt;
+        if (b.type === "comet") b.a = Math.max(0, b.a - k); else b.r = Math.max(0, b.r - k);
+        if (!b.warned) { b.warned = true; toast(`🕳️ ${b.name} is spiraling into ${h.name}!`, "Move it away fast, or it will be sucked in!"); }
+        if ((b.type === "comet" ? b.a * (1 - b.e) : b.r) < h.size * 1.3) eat(h, b);
+        continue;
+      }
+      if (b.parent != null) continue; // things orbiting something else get dragged along with it
+      if (b.type === "blackhole" && b.size > h.size) continue; // the bigger hole does the eating
+      const d = tmpV.copy(hp).sub(b.pos), L = d.length();
+      if (L > R) continue;
+      if (L < h.size * 1.15) { eat(h, b); continue; }
+      if (!b.warned) { b.warned = true; toast(`🕳️ ${h.name} is pulling in ${b.name}!`, "Move it away fast, or it will be sucked in!"); }
+      d.normalize();
+      const sp = h.pull * h.size * 0.5 * (R / Math.max(L, h.size)) * sdt;
+      b.pos.addScaledVector(d, Math.min(L, sp)).addScaledVector(tmpV2.set(-d.z, 0, d.x), sp * 0.45); // falls in with a swirl
+      b._f = -1; dirty = true;
+    }
+  }
+}
+function eat(h, b) {
+  flash(wpos(b).clone(), 0xffa060, Math.max(4, (b.type === "belt" ? 4 : b.size) * 5), 0.9);
+  toast(`🕳️ ${h.name} swallowed ${b.name}!`, b.civs?.length ? "Everyone who lived there is gone forever." : "It got sucked in and disappeared forever. The black hole grew a little bigger.");
+  h.size = Math.min(30, h.size + Math.min(1.2, (b.type === "belt" ? 1 : b.size || 0.5) * 0.1)); styleHole(h);
+  removeBody(b, true);
+  updateHint();
+}
+
 function civBox(b) {
   const w = el("div"); w.id = "civBox";
   fillCiv(b, w);
@@ -508,34 +659,47 @@ function civBox(b) {
 }
 function fillCiv(b, w) {
   w.innerHTML = "";
-  const c = b.civ;
-  if (!c) {
+  for (const c of b.civs) {
+    const A = AGES[c.age];
+    const box = el("div", "civ");
+    box.appendChild(el("div", "agebig", (c.alien ? "👽 " : A.icon + " ") + A.name));
+    box.appendChild(el("div", "desc", A.desc));
+    const st = el("div", "stat");
+    st.append(el("i", null, "Who"), el("span", null, c.alien ? "Aliens" : "Humans"),
+      el("i", null, "Year"), el("span", null, fmtYear(yearOf(c.t))),
+      el("i", null, "Population"), el("span", null, fmtPop(c.pop)),
+      el("i", null, "Towns"), el("span", null, String(c.settle.length)));
+    box.appendChild(st);
+    if (c.age < 9) {
+      box.appendChild(el("div", "lab", "Next: " + AGES[c.age + 1].icon + " " + AGES[c.age + 1].name));
+      const bar = el("div", "bar"), f = el("div"); f.style.width = Math.round((c.t - c.age) * 100) + "%"; bar.appendChild(f); box.appendChild(bar);
+    }
     const r = el("div", "row");
-    r.append(btn("🧍 Add People", () => addLife(b, "human")), btn("👽 Add Aliens", () => addLife(b, "alien")));
-    w.append(r, el("div", "desc", "People need land with grass, forest, sand, desert or swamp. Aliens can live almost anywhere."));
-    return;
+    r.append(btn(visit && visit.b === b && visit.civ === c ? "⬆️ Back to space" : "👀 See their towns", () => (visit && visit.b === b && visit.civ === c ? endVisit(true) : startVisit(b, c))),
+      btn(c.alien ? "💀 Remove aliens" : "💀 Remove people", () => { killLife(b, c.species); toast(`💀 The ${c.alien ? "aliens" : "people"} on ${b.name} are gone.`); if (visit && visit.civ === c) endVisit(true); fillCiv(b, w); dirty = true; updateHint(); }, "danger"));
+    box.appendChild(r);
+    w.appendChild(box);
   }
-  const A = AGES[c.age];
-  w.appendChild(el("div", "agebig", (c.alien ? "👽 " : A.icon + " ") + A.name));
-  w.appendChild(el("div", "desc", A.desc));
-  const st = el("div", "stat");
-  st.append(el("i", null, "Who"), el("span", null, c.alien ? "Aliens" : "Humans"),
-    el("i", null, "Year"), el("span", null, fmtYear(yearOf(c.t))),
-    el("i", null, "Population"), el("span", null, fmtPop(c.pop)),
-    el("i", null, "Towns"), el("span", null, String(c.settle.length)));
-  w.appendChild(st);
-  if (c.age < 9) {
-    w.appendChild(el("div", "lab", "Next: " + AGES[c.age + 1].icon + " " + AGES[c.age + 1].name));
-    const bar = el("div", "bar"), f = el("div"); f.style.width = Math.round((c.t - c.age) * 100) + "%"; bar.appendChild(f); w.appendChild(bar);
+  const r = el("div", "row");
+  if (!civOf(b, "human")) r.append(btn("🧍 Add People", () => addLife(b, "human")));
+  if (!civOf(b, "alien")) r.append(btn("👽 Add Aliens", () => addLife(b, "alien")));
+  if (r.children.length) {
+    w.append(r);
+    if (!b.civs.length) w.append(el("div", "desc", "People need land with grass, forest, sand, desert or swamp. Aliens can live almost anywhere. You can have both on the same planet!"));
+    else w.append(el("div", "desc", b.civs[0].alien ? "Add people too, and they will share this planet with the aliens." : "Add aliens too, and they will share this planet with the people."));
   }
-  w.appendChild(btn("💀 Remove life", () => { c.dispose(); b.civ = null; toast("💀 Life on " + b.name + " is gone."); fillCiv(b, w); dirty = true; }, "danger"));
 }
 
 function addLife(b, species) {
   if (b.kind === "gas" && habitableCount(b, species) === 0) return toast("Nobody can live on a gas giant!", "Pick a rocky planet, or paint some land on this one first.");
+  if (civOf(b, species)) return;
   const c = new Civ(b, species, { maxS: Q.maxS });
+  if (c.settle.length && b.civs.length) { // start away from the other species' towns
+    const other = b.civs[0], d = b.planet.T.dirs, o = other.settle[0];
+    c.firstHome({ x: -d[o * 3], y: -d[o * 3 + 1], z: -d[o * 3 + 2] });
+  }
   if (!c.settle.length) { c.dispose(); return toast(species === "alien" ? "No land for aliens!" : "No good land for people!", species === "alien" ? "Paint some land above the water first." : "Paint some grass, forest, sand, desert or swamp above the water first."); }
-  b.civ = c; dirty = true;
+  b.civs.push(c); dirty = true;
   toast(species === "alien" ? "👽 Aliens appeared on " + b.name + "!" : "🧍 The first people appear on " + b.name + "!", "Speed up time (top right) to watch them grow through the ages.");
   showPanel(); updateHint();
 }
@@ -796,6 +960,8 @@ function loop() {
       }
     }
   }
+  ageStars(sdt);
+  gravity(sdt);
   const camPos = camera.position;
   for (const b of bodies) {
     const p = wpos(b); b.root.position.copy(p);
@@ -803,13 +969,16 @@ function loop() {
     if (b.type !== "belt") b.proxy.scale.setScalar(Math.max((b.type === "nebula" ? b.size * 0.4 : b.size * 1.15) / (b.type === "ufo" || b.type === "station" ? b.size : 1), d * 0.025 / (b.type === "ufo" || b.type === "station" ? b.size : 1)));
     if (b.type === "planet") {
       if (b !== editing) b.spin.rotation.y += sdt * b.spinSpeed;
-      if (b.civ) {
-        const u = b.civ.lightMat.uniforms, star = b.parent != null ? findLitStar(b) : null;
-        u.uCenter.value.copy(p); u.uHasSun.value = star ? 1 : 0; if (star) u.uSun.value.copy(wpos(star));
-        u.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-        if (b.civ.inst) b.civ.inst.visible = d < b.size * 14;
+      if (b.civs.length) {
+        const star = b.parent != null ? findLitStar(b) : null;
+        for (const c of b.civs) {
+          const u = c.lightMat.uniforms;
+          u.uCenter.value.copy(p); u.uHasSun.value = star ? 1 : 0; if (star) u.uSun.value.copy(wpos(star));
+          u.uScale.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360)) * (visit && visit.b === b ? 0.3 : 1);
+          c.setVisible(d < b.size * 14);
+        }
       }
-    } else if (b.type === "sun") { const k = 1 + Math.sin(performance.now() * 0.002 + b.id) * 0.03; b.g1.scale.setScalar(b.size * 4.2 * k); }
+    } else if (b.type === "sun") { const k = 1 + Math.sin(performance.now() * 0.002 + b.id) * 0.03; b.g1.scale.setScalar(b.size * (b.swell || 1) * 4.2 * k); }
     else if (b.type === "blackhole") b.disk.rotation.z += rdt * 0.8;
     else if (b.type === "comet") updateTail(b, p);
     else if (b.type === "ufo") updateUFO(b, rdt, sdt);
@@ -817,16 +986,23 @@ function loop() {
   }
   // life
   civTimer += rdt;
-  for (const b of bodies) if (b.civ) {
-    let r = null;
-    for (let rem = sdt; rem > 1e-6 && !r && b.civ; rem -= 0.25) r = b.civ.update(Math.min(rem, 0.25), civCtx); // small steps so fast-forward stays stable
-    if (r === "dead") { toast("💀 Life on " + b.name + " has died out.", "There was nowhere left to live."); b.civ.dispose(); b.civ = null; if (sel === b) showPanel(); }
+  for (const b of bodies) if (b.civs && b.civs.length) {
+    for (const c of b.civs.slice()) {
+      let r = null;
+      for (let rem = sdt; rem > 1e-6 && !r; rem -= 0.25) r = c.update(Math.min(rem, 0.25), civCtx); // small steps so fast-forward stays stable
+      if (r === "dead") { toast(`💀 ${c.alien ? "The aliens" : "The people"} on ${b.name} died out.`, "There was nowhere left to live."); killLife(b, c.species); if (sel === b) showPanel(); }
+    }
+    if (b.civs.length === 2 && !b.met && b.civs.every((c) => c.settle.length > 6)) {
+      b.met = true; toast("🤝 First contact on " + b.name + "!", "The people and the aliens met each other. Now they share the planet and trade ideas.");
+      for (const c of b.civs) c.t += 0.15; // trading ideas speeds both up a little
+    }
   }
-  if (civTimer > 0.5) { civTimer = 0; if (sel && sel.type === "planet" && !editing) { const w = $("civBox"); if (w && sel.civ) fillCiv(sel, w); } }
+  if (civTimer > 0.5) { civTimer = 0; if (sel && sel.type === "planet" && !editing) { const w = $("civBox"); if (w && sel.civs.length) fillCiv(sel, w); } if (sel && sel.type === "sun") { const w = $("starBox"); if (w) fillStar(sel, w); } }
   updateFx(rdt, sdt);
   paintStep(rdt);
   // camera follow
-  if (fly && follow && byId.has(follow.id)) {
+  if (visit) { if (byId.has(visit.b.id) && visit.civ.settle.length) visitStep(rdt); else { endVisit(); setUp(0, 1, 0); } }
+  else if (fly && follow && byId.has(follow.id)) {
     fly.t = Math.min(1, fly.t + rdt / 0.9);
     const k = 1 - Math.pow(1 - fly.t, 3), p = wpos(follow);
     controls.target.lerpVectors(fly.fromT, p, k);
@@ -837,12 +1013,13 @@ function loop() {
     const p = wpos(follow); tmpV.copy(p).sub(followPrev);
     camera.position.add(tmpV); controls.target.add(tmpV); followPrev.copy(p);
   }
-  controls.minDistance = follow ? Math.max(0.3, (follow.size || 1) * (follow.type === "planet" ? 1.12 : 1.2)) : 0.3;
+  controls.minDistance = visit ? 0.01 : follow ? Math.max(0.3, (follow.size || 1) * (follow.type === "planet" ? 1.12 : 1.2)) : 0.3;
   // phone: when a sheet covers the bottom half, slide the picture up so the planet stays in view
   const wantOff = dev === "phone" && (editing || !$("panel").classList.contains("hidden") && !$("panel").classList.contains("mini")) ? innerHeight * 0.22 : 0;
   viewOff += (wantOff - viewOff) * Math.min(1, rdt * 8);
   if (Math.abs(viewOff) > 0.5) camera.setViewOffset(innerWidth, innerHeight, 0, viewOff, innerWidth, innerHeight); else if (camera.view && camera.view.enabled) camera.clearViewOffset();
   controls.update();
+  for (const b of bodies) if (b.type === "blackhole") b.zone.visible = sel === b && b.pull > 0;
   if (sel && sel.type !== "belt") { const p = wpos(sel); selMark.position.copy(p); const d = camPos.distanceTo(p), r = sel.type === "nebula" ? sel.size * 1.2 : (sel.size || 1) * 3; selMark.scale.setScalar(Math.max(r, d * 0.05)); selMark.visible = !editing && d > r * 2.2; }
   renderer.render(scene, camera);
   saveTimer += rdt; if (saveTimer > 8) { saveTimer = 0; if (dirty) save(); }
@@ -876,8 +1053,9 @@ function serialize() {
     v: 1, nextId, cam: [...camera.position.toArray(), ...controls.target.toArray()],
     bodies: bodies.map((b) => {
       const o = { id: b.id, type: b.type, name: b.name, parent: b.parent, r: b.r, ang: b.ang, inc: b.inc, speedMul: b.speedMul, pos: b.pos.toArray().map((v) => Math.round(v * 100) / 100), size: b.size, color: b.color };
-      if (b.type === "planet") Object.assign(o, { planet: b.planet.serialize(), kind: b.kind, isMoon: b.isMoon, atmo: b.atmoColor, ringColor: b.ringColor, ringSeed: b.ringSeed, spinSpeed: b.spinSpeed, tiltZ: b.tilt.rotation.z, civ: b.civ ? b.civ.serialize() : null });
-      if (b.type === "sun") o.bright = b.bright;
+      if (b.type === "planet") Object.assign(o, { planet: b.planet.serialize(), kind: b.kind, isMoon: b.isMoon, atmo: b.atmoColor, ringColor: b.ringColor, ringSeed: b.ringSeed, spinSpeed: b.spinSpeed, tiltZ: b.tilt.rotation.z, civs: b.civs.map((c) => c.serialize()), met: !!b.met });
+      if (b.type === "sun") Object.assign(o, { bright: b.bright, aging: b.aging, age: Math.round(b.age), life: b.life });
+      if (b.type === "blackhole") o.pull = b.pull;
       if (b.type === "comet") Object.assign(o, { a: b.a, e: b.e, w: b.w, th: b.th });
       if (b.type === "belt" || b.type === "nebula") o.seed = b.seed;
       return o;
@@ -890,7 +1068,8 @@ function save() {
   catch (e) { toast("⚠️ Couldn't save", "Your universe is too big for this browser's storage. Try removing some planets."); dirty = false; }
 }
 function clearUniverse() {
-  for (const b of bodies.slice()) { if (b.civ) b.civ.dispose(); b.root.removeFromParent(); b.tail?.removeFromParent(); }
+  for (const b of bodies.slice()) { killLife(b); b.root.removeFromParent(); b.tail?.removeFromParent(); }
+  if (visit) endVisit();
   for (const f of fx) f.obj.removeFromParent(); fx.length = 0;
   bodies = []; byId.clear(); nextId = 1; select(null); if (ambient) updateLights();
 }
@@ -929,7 +1108,7 @@ function onKey(e) {
   if (e.key === " ") { setSpeed(speed ? 0 : lastSpeed); e.preventDefault(); }
   else if ((e.key === "Delete" || e.key === "Backspace") && sel && !editing) removeBody(sel);
   else if ((e.key === "f" || e.key === "F") && sel) focus(sel);
-  else if (e.key === "Escape") { if (!$("picker").classList.contains("hidden")) $("picker").classList.add("hidden"); else if (placing) stopPlace(); else if (moving) stopMove(); else if (editing) exitEdit(); else select(null); }
+  else if (e.key === "Escape") { if (!$("picker").classList.contains("hidden")) $("picker").classList.add("hidden"); else if (visit) endVisit(true); else if (placing) stopPlace(); else if (moving) stopMove(); else if (editing) exitEdit(); else select(null); }
 }
 let lastSpeed = 1;
 function setSpeed(s) { if (s) lastSpeed = s; speed = s; document.querySelectorAll("#time button").forEach((b) => b.classList.toggle("on", +b.dataset.sp === s)); }
@@ -955,7 +1134,8 @@ function showHelp() {
   <p><b>Change stuff:</b> tap anything to open its panel. Rename it, resize it, recolor it, change its speed, add rings, moons and stations, or <b>✋ Move</b> it.</p>
   <p><b>Paint planets:</b> pick a planet and press <b>🖌️ Edit Surface</b>. Choose a material and drag on the planet. Water sinks, mountains and snow rise up. Use Raise, Lower and Smooth to shape the land.</p>
   <p><b>Life:</b> press <b>🧍 Add People</b> or <b>👽 Add Aliens</b> on a planet with land. Speed up time with the buttons at the top. They grow from the Stone Age to farming, pyramids, castles, factories, skyscrapers, rockets, and finally starships that fly to your other planets!</p>
-  <p><b>Chaos:</b> hit a planet with a ☄️ meteor, or make a star go 💥 supernova.</p>
+  <p><b>Chaos:</b> hit a planet with a ☄️ meteor, or make a star go 💥 supernova. Stars get old on their own: after billions of years they swell up red and explode! Black holes pull in and swallow anything that gets too close.</p>
+  <p><b>See their towns:</b> on a planet with life, press <b>👀 See their towns</b> to fly down to the ground and look at what they built.</p>
   <p><b>${dev === "phone" ? "Phone controls" : "Controls"}:</b> ${dev === "phone" ? "1 finger drag = look around · pinch = zoom · 2 finger drag = slide · tap = pick (tap again to fly there)" : "drag = look around · wheel = zoom · right-drag = slide · click = pick (click again to fly there) · Space = pause · Delete = remove · F = fly to it · Esc = back"}</p>`;
   $("picker").classList.remove("hidden");
 }
@@ -991,7 +1171,7 @@ function thumbShot() {
   const terra = starter();
   const c = new Civ(terra, "human", { maxS: Q.maxS, t: 6.5, pop: 2e9, seed: 7 });
   for (let i = 0; i < 600; i++) c.update(0.25, { newAge() {}, rocket() {}, starship() {} });
-  c.t = 7.6; c.age = 7; c.dirty = true; c.rebuild(); terra.civ = c;
+  c.t = 7.6; c.age = 7; c.dirty = true; c.rebuild(); terra.civs = [c];
   terra.ang = 0.25; terra.spin.rotation.y = 2.2;
   setSpeed(0);
   frameNo++;
