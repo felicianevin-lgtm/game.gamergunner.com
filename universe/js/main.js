@@ -11,8 +11,8 @@ const THUMB = params.has("thumb");
 
 // ---------------- quality per device ----------------
 const QUALITY = {
-  phone: { dpr: Math.min(devicePixelRatio || 1, 1.25), aa: false, detail: 24, moonDetail: 14, stars: 1800, belt: 110, maxS: 110, lights: 2, neb: 6 },
-  pc: { dpr: Math.min(devicePixelRatio || 1, 2), aa: true, detail: 44, moonDetail: 24, stars: 5000, belt: 320, maxS: 320, lights: 4, neb: 10 },
+  phone: { dpr: Math.min(devicePixelRatio || 1, 1.25), aa: false, detail: 24, moonDetail: 14, stars: 1800, galaxy: 2600, belt: 110, maxS: 110, lights: 2, neb: 6 },
+  pc: { dpr: Math.min(devicePixelRatio || 1, 2), aa: true, detail: 44, moonDetail: 24, stars: 5000, galaxy: 7000, belt: 320, maxS: 320, lights: 4, neb: 10 },
 };
 let dev = null, Q = null;
 let renderer, scene, camera, controls, clock, ambient;
@@ -34,7 +34,7 @@ let bodies = [], byId = new Map(), nextId = 1, sel = null, speed = 1, frameNo = 
 const PROXY_GEO = new THREE.SphereGeometry(1, 10, 8);
 const PROXY_MAT = new THREE.MeshBasicMaterial();
 const SYL = ["ka", "ze", "lo", "ri", "va", "no", "tu", "mi", "xo", "ra", "en", "ul", "ta", "phi", "or", "sa", "qui", "dra", "bel", "ion", "ny", "ae", "gor", "lux"];
-function newName(type) { const r = Math.random; let s = ""; for (let i = 0, n = 2 + (r() < 0.4); i < n; i++) s += SYL[Math.floor(r() * SYL.length)]; s = s[0].toUpperCase() + s.slice(1); if (type === "sun") s += r() < 0.5 ? " Prime" : ""; if (type === "comet") s = "Comet " + s; if (type === "blackhole") s = "The " + s + " Void"; if (type === "nebula") s = s + " Nebula"; if (type === "belt") s = s + " Belt"; if (type === "ufo") s = "Saucer " + s; if (type === "station") s = s + " Station"; return s; }
+function newName(type) { const r = Math.random; let s = ""; for (let i = 0, n = 2 + (r() < 0.4); i < n; i++) s += SYL[Math.floor(r() * SYL.length)]; s = s[0].toUpperCase() + s.slice(1); if (type === "sun") s += r() < 0.5 ? " Prime" : ""; if (type === "comet") s = "Comet " + s; if (type === "blackhole") s = "The " + s + " Void"; if (type === "nebula") s = s + " Nebula"; if (type === "belt") s = s + " Belt"; if (type === "ufo") s = "Saucer " + s; if (type === "station") s = s + " Station"; if (type === "galaxy") s = s + " Galaxy"; return s; }
 
 function wpos(b) {
   if (b._f === frameNo) return b._wp;
@@ -139,7 +139,7 @@ const RING_COLORS = [0xd8c09a, 0xbfe6ff, 0xc9a0ff, 0xff9a6a, 0x9a9a9a];
 function makePlanet(o) {
   const b = baseBody("planet", { size: 2.5, ...o });
   b.isMoon = !!o.isMoon; b.kind = o.kind || "earth"; b.met = !!o.met;
-  const detail = o.planet?.detail ?? (b.isMoon ? Q.moonDetail : Q.detail);
+  const detail = o.planet?.detail ?? o.detail ?? (b.isMoon ? Q.moonDetail : Q.detail);
   b.planet = o.planet ? Planet.from(o.planet) : new Planet({ detail, seed: (Math.random() * 1e6) | 0, kind: b.kind, waterColor: o.water ?? (b.kind === "alien" ? 0xff4fa3 : b.kind === "lava" ? 0xc0303a : 0x2c7fd6) });
   b.tilt = new THREE.Group(); b.tilt.rotation.z = o.tiltZ ?? (Math.random() - 0.5) * 0.7;
   b.spin = new THREE.Group();
@@ -221,6 +221,51 @@ function makeNebula(o) {
   styleNebula(b);
   return b;
 }
+// ---- galaxies: a spinning swirl of thousands of stars ----
+const GALAXY_LOOKS = [
+  { name: "Blue Spiral", icon: "🌀", core: 0xfff0c8, arm: 0x7cc4ff, arms: 2 },
+  { name: "Golden Spiral", icon: "✨", core: 0xffe0a0, arm: 0xffb36b, arms: 3 },
+  { name: "Pink Swirl", icon: "🩷", core: 0xffe6f4, arm: 0xff6ad5, arms: 4 },
+  { name: "Alien Green", icon: "💚", core: 0xe8ffe8, arm: 0x5affa0, arms: 2 },
+  { name: "Purple Pinwheel", icon: "💜", core: 0xf2e6ff, arm: 0xa070ff, arms: 5 },
+  { name: "Round Galaxy", icon: "🟡", core: 0xfff2d0, arm: 0xffc890, arms: 0 },
+];
+const STARDOT = canvasTex(64, (x, s) => { const g = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(0.3, "rgba(255,255,255,.6)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, s, s); });
+function makeGalaxy(o) {
+  const L = GALAXY_LOOKS[0];
+  const b = baseBody("galaxy", { size: 220, color: o.arm ?? L.arm, ...o });
+  b.core = o.core ?? L.core; b.arms = o.arms ?? L.arms; b.spinSpeed = o.spinSpeed ?? 0.04; b.seed = o.seed ?? ((Math.random() * 1e6) | 0);
+  b.drift = o.drift ?? true; b.merges = o.merges || 0; b.vel = new THREE.Vector3();
+  b.disc = new THREE.Group(); b.disc.rotation.set(o.tx ?? (Math.random() - 0.5) * 0.9, 0, o.tz ?? (Math.random() - 0.5) * 0.9);
+  b.spin = new THREE.Group(); b.disc.add(b.spin);
+  b.root.add(b.disc);
+  styleGalaxy(b);
+  return b;
+}
+function styleGalaxy(b) {
+  if (b.pts) { b.pts.geometry.dispose(); b.pts.removeFromParent(); }
+  b.spin.clear();
+  const r = rng(b.seed), N = Q.galaxy, R = b.size;
+  const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const core = new THREE.Color(b.core), arm = new THREE.Color(b.color), c = new THREE.Color(), pink = new THREE.Color(0xff7ab0);
+  for (let i = 0; i < N; i++) {
+    const t = Math.pow(r(), b.arms ? 1.6 : 2.2), rad = t * R;
+    let a;
+    if (b.arms) { const k = Math.floor(r() * b.arms); a = (k / b.arms) * Math.PI * 2 + t * 5.2 + (r() - 0.5) * (0.35 + 0.5 * (1 - t)); }
+    else a = r() * Math.PI * 2;
+    const thick = (b.arms ? 0.05 : 0.35) * R * (1 - t * 0.7);
+    pos[i * 3] = Math.cos(a) * rad + (r() - 0.5) * R * 0.04; pos[i * 3 + 1] = (r() - 0.5) * thick; pos[i * 3 + 2] = Math.sin(a) * rad + (r() - 0.5) * R * 0.04;
+    c.copy(core).lerp(arm, Math.min(1, t * 1.6)); if (b.arms && r() < 0.06) c.lerp(pink, 0.7); // pink star-forming spots in the arms
+    const br = 0.55 + r() * 0.6; col[i * 3] = c.r * br; col[i * 3 + 1] = c.g * br; col[i * 3 + 2] = c.b * br;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  b.pts = new THREE.Points(g, new THREE.PointsMaterial({ size: Math.max(1.2, R * 0.012), map: STARDOT, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+  b.spin.add(b.pts);
+  const glow = sprite(GLOW, b.core, R * 0.7, 0.85); const haze = sprite(CLOUD, b.color, R * 2.2, 0.35);
+  b.spin.add(glow, haze);
+}
+
 function styleNebula(b) {
   b.clouds.clear();
   const r = rng(b.seed), base = new THREE.Color(b.color);
@@ -260,7 +305,7 @@ function makeStation(o) {
   return b;
 }
 
-const MAKERS = { sun: makeSun, blackhole: makeBlackHole, planet: makePlanet, comet: makeComet, belt: makeBelt, nebula: makeNebula, ufo: makeUFO, station: makeStation };
+const MAKERS = { galaxy: makeGalaxy, sun: makeSun, blackhole: makeBlackHole, planet: makePlanet, comet: makeComet, belt: makeBelt, nebula: makeNebula, ufo: makeUFO, station: makeStation };
 
 function removeBody(b, quiet) {
   for (const c of bodies.slice()) if (c.parent === b.id) {
@@ -483,7 +528,7 @@ function focus(b, dist) {
   if (visit) { endVisit(); }
   setUp(0, 1, 0);
   follow = b;
-  const d = dist ?? (b.type === "belt" ? b.r * 2.2 : b.type === "nebula" ? b.size * 2.2 : Math.max(b.size * (b.type === "sun" ? 5 : 5.5), 4));
+  const d = dist ?? (b.type === "belt" ? b.r * 2.2 : b.type === "nebula" ? b.size * 2.2 : b.type === "galaxy" ? b.size * 2.6 : Math.max(b.size * (b.type === "sun" ? 5 : 5.5), 4));
   fly = { t: 0, fromT: controls.target.clone(), off: camera.position.clone().sub(controls.target), toDist: d };
 }
 
@@ -503,8 +548,8 @@ function swatches(colors, get, set, allowNone) {
   draw(); return w;
 }
 function sec(title, ...kids) { const s = el("div", "sec"); if (title) s.appendChild(el("h4", null, title)); s.append(...kids); return s; }
-const ICON = { sun: "☀️", blackhole: "🕳️", planet: "🪐", comet: "☄️", belt: "🪨", nebula: "🌌", ufo: "🛸", station: "🛰️" };
-const TYPE_NAME = { sun: "Star", blackhole: "Black Hole", planet: "Planet", comet: "Comet", belt: "Asteroid Belt", nebula: "Nebula", ufo: "UFO", station: "Space Station" };
+const ICON = { galaxy: "🌀", sun: "☀️", blackhole: "🕳️", planet: "🪐", comet: "☄️", belt: "🪨", nebula: "🌌", ufo: "🛸", station: "🛰️" };
+const TYPE_NAME = { galaxy: "Galaxy", sun: "Star", blackhole: "Black Hole", planet: "Planet", comet: "Comet", belt: "Asteroid Belt", nebula: "Nebula", ufo: "UFO", station: "Space Station" };
 
 function showPanel() {
   const b = sel; if (!b) return;
@@ -563,6 +608,21 @@ function showPanel() {
       slider("Distance", 5, 400, 1, () => b.r, (v) => { b.r = v; buildBelt(b); }),
       slider("Rock size", 0.1, 3, 0.05, () => b.size, (v) => { b.size = v; buildBelt(b); }),
       el("div", "lab", "Color"), swatches(BELT_COLORS, () => b.color, (c) => { b.color = c; b.inst.material.color.set(c); })));
+  } else if (b.type === "galaxy") {
+    body.appendChild(sec("Look",
+      slider("Size", 60, 700, 5, () => b.size, (v) => { b.size = v; styleGalaxy(b); }),
+      slider("Spiral arms", 0, 6, 1, () => b.arms, (v) => { b.arms = v; styleGalaxy(b); }, (v) => (+v ? String(v) : "Round")),
+      slider("Spin speed", 0, 0.4, 0.01, () => b.spinSpeed, (v) => (b.spinSpeed = v), (v) => (+v).toFixed(2)),
+      slider("Tilt", -1.4, 1.4, 0.02, () => b.disc.rotation.x, (v) => (b.disc.rotation.x = v), (v) => Math.round(v * 57.3) + "°"),
+      el("div", "lab", "Arm color"), swatches([0x7cc4ff, 0xffb36b, 0xff6ad5, 0x5affa0, 0xa070ff, 0xff5a3a, 0xffffff], () => b.color, (c) => { b.color = c; styleGalaxy(b); }),
+      el("div", "lab", "Middle color"), swatches([0xfff0c8, 0xffe0a0, 0xffe6f4, 0xe8ffe8, 0xbfe0ff], () => b.core, (c) => { b.core = c; styleGalaxy(b); }),
+      btn("🔀 New shape", () => { b.seed = (Math.random() * 1e6) | 0; styleGalaxy(b); dirty = true; })));
+    const others = bodies.filter((x) => x.type === "galaxy" && x !== b);
+    body.appendChild(sec("Galaxy crash",
+      btn(b.drift ? "🧲 Pulls on other galaxies: On" : "🧲 Pulls on other galaxies: Off", () => { b.drift = !b.drift; showPanel(); dirty = true; }),
+      ...(others.length ? [btn("💫 Crash into the nearest galaxy!", () => crashNearest(b), "danger")] : []),
+      el("div", "desc", others.length ? "Galaxies near each other slowly pull together. When they crash, they merge into one giant galaxy, a huge black hole forms in the middle, and brand-new stars and planets are born!" : "Add another galaxy near this one. They'll pull together and crash into one giant galaxy, with new stars, planets and a huge black hole!"),
+      ...(b.merges ? [el("div", "desc", "💥 This galaxy was made from " + (b.merges + 1) + " galaxies crashing together.")] : [])));
   } else if (b.type === "nebula") {
     body.appendChild(sec("Look",
       slider("Size", 10, 400, 1, () => b.size, (v) => { b.size = v; styleNebula(b); }),
@@ -621,7 +681,7 @@ function gravity(sdt) {
     if (!byId.has(h.id) || h.held) continue;
     const hp = wpos(h), R = pullRange(h);
     for (const b of bodies.slice()) {
-      if (b === h || b.held || moving === b || !byId.has(b.id) || b.type === "nebula" || b.type === "ufo") continue;
+      if (b === h || b.held || moving === b || !byId.has(b.id) || b.type === "nebula" || b.type === "ufo" || b.type === "galaxy") continue;
       if (b.parent === h.id) { // orbits shrink: it spirals in
         const r = b.type === "comet" ? b.a * (1 - b.e) : b.r;
         if (r > R) continue;
@@ -644,6 +704,76 @@ function gravity(sdt) {
     }
   }
 }
+// ---------- galaxies pull together and crash ----------
+function galaxies(sdt) {
+  if (!sdt) return;
+  const G = bodies.filter((x) => x.type === "galaxy" && !x.held && moving !== x);
+  for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) {
+    const a = G[i], b = G[j];
+    if (!byId.has(a.id) || !byId.has(b.id) || !(a.drift || b.drift)) continue;
+    const d = tmpV.copy(b.pos).sub(a.pos), L = d.length(), reach = (a.size + b.size) * 2.2;
+    if (L > reach && !(a.crash === b || b.crash === a)) continue;
+    if (L < (a.size + b.size) * 0.16) { mergeGalaxies(a, b); continue; }
+    if (!a.near || a.near !== b) { a.near = b; toast(`🌀 ${a.name} and ${b.name} are pulling together!`, "When galaxies get close, they crash and merge. Watch!"); }
+    d.normalize();
+    const pull = (a.crash === b || b.crash === a ? 3 : 1) * 0.004 * (a.size + b.size) * Math.pow(reach / Math.max(L, 1), 1.2);
+    const ma = a.size * a.size, mb = b.size * b.size, side = tmpV2.set(-d.z, 0, d.x);
+    a.vel.addScaledVector(d, pull * mb / (ma + mb) * sdt).addScaledVector(side, pull * 0.25 * sdt * mb / (ma + mb));
+    b.vel.addScaledVector(d, -pull * ma / (ma + mb) * sdt).addScaledVector(side, -pull * 0.25 * sdt * ma / (ma + mb));
+  }
+  for (const g of G) if (g.vel.lengthSq() > 0) { g.vel.multiplyScalar(Math.max(0, 1 - 0.15 * sdt)); g.pos.addScaledVector(g.vel, sdt); g._f = -1; dirty = true; }
+}
+function crashNearest(b) {
+  let best = null, bd = Infinity;
+  for (const x of bodies) if (x.type === "galaxy" && x !== b) { const d = x.pos.distanceTo(b.pos); if (d < bd) { bd = d; best = x; } }
+  if (!best) return;
+  b.crash = best; b.drift = true;
+  b.vel.copy(best.pos).sub(b.pos).normalize().multiplyScalar(Math.max(20, bd * 0.12));
+  toast(`💫 ${b.name} is heading for ${best.name}!`, "Speed up time to watch the crash.");
+  focus(b, (b.size + best.size) * 3.2);
+}
+function mergeGalaxies(a, b) {
+  const big = a.size >= b.size ? a : b, small = big === a ? b : a;
+  const ma = a.size * a.size, mb = b.size * b.size;
+  const at = a.pos.clone().multiplyScalar(ma).addScaledVector(b.pos, mb).divideScalar(ma + mb);
+  const size = Math.round(Math.min(900, Math.sqrt(ma + mb) * 1.08));
+  const arm = new THREE.Color(big.color).lerp(new THREE.Color(small.color), 0.35).getHex();
+  const arms = big.arms && small.arms ? Math.min(6, Math.max(big.arms, small.arms) + 1) : 0;
+  const merges = a.merges + b.merges + 1;
+  const name = big.name.replace(/ Galaxy$/, "") + "-" + small.name.replace(/ Galaxy$/, "").slice(0, 4) + " Galaxy";
+  const wasSel = sel === a || sel === b;
+  // the crash!
+  flash(at.clone(), 0xffffff, size * 3, 3);
+  flash(at.clone(), new THREE.Color(arm).getHex(), size * 5, 4.5);
+  for (let i = 0; i < 6; i++) flash(at.clone().add(new THREE.Vector3((Math.random() - 0.5) * size, (Math.random() - 0.5) * size * 0.2, (Math.random() - 0.5) * size)), [0xff7ab0, 0x7cc4ff, 0xffd36b][i % 3], size * 0.6, 2 + Math.random() * 2);
+  removeBody(a, true); removeBody(b, true);
+  const g = makeGalaxy({ name, pos: at.toArray(), size, arm, color: arm, core: big.core, arms, merges, spinSpeed: Math.max(big.spinSpeed, 0.05), seed: (Math.random() * 1e6) | 0 });
+  // cool stuff that comes out of the crash
+  const hole = makeBlackHole({ name: "The " + name.split(/[ -]/)[0] + " Heart", pos: at.toArray(), size: Math.min(14, 5 + merges * 2), pull: 0.5 });
+  const born = [];
+  const nStars = 3 + Math.min(4, merges);
+  for (let i = 0; i < nStars; i++) {
+    const ang = (i / nStars) * Math.PI * 2 + Math.random() * 0.6, rad = size * (0.45 + Math.random() * 0.4);
+    const p = at.clone().add(new THREE.Vector3(Math.cos(ang) * rad, (Math.random() - 0.5) * size * 0.06, Math.sin(ang) * rad));
+    const look = SUNS[Math.floor(Math.random() * 4)];
+    const st = makeSun({ name: newName("sun") + " Nova", color: look.color, size: look.size, pos: p.toArray() });
+    const np = 1 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < np; k++) {
+      const kind = ["earth", "ocean", "jungle", "desert", "ice", "lava", "alien", "gas"][Math.floor(Math.random() * 8)];
+      const pl = makePlanet({ kind, detail: Math.round((Q.detail + Q.moonDetail) / 2), parent: st.id, r: st.size * 2.6 + 9 + k * 12 + Math.random() * 6, size: kind === "gas" ? 4 + Math.random() * 2 : 1.4 + Math.random() * 1.6 });
+      if (kind === "alien" && Math.random() < 0.5) { const c = new Civ(pl, "alien", { maxS: Q.maxS }); if (c.settle.length) pl.civs.push(c); else c.dispose(); }
+    }
+    if (Math.random() < 0.5) makeComet({ parent: st.id, a: 40 + Math.random() * 30, e: 0.75, w: Math.random() * 6, th: Math.PI });
+    born.push(st);
+  }
+  makeNebula({ name: name.replace(/ Galaxy$/, "") + " Starbirth Cloud", color: [0xff6ad5, 0xb36bff, 0x6ad5ff][merges % 3], size: size * 0.5, pos: at.clone().add(new THREE.Vector3(size * 0.3, 0, -size * 0.2)).toArray() });
+  for (let i = 0; i < 2; i++) makeUFO({ pos: born[i % born.length].pos.toArray() });
+  toast("💥 GALAXY CRASH!", `${a.name} and ${b.name} merged into ${name}!`);
+  toast(`🕳️ A giant black hole formed in the middle`, `And ${nStars} brand-new stars were born, with their own planets!`);
+  updateLights(); updateHint();
+  if (wasSel) select(g, true);
+}
+
 function eat(h, b) {
   flash(wpos(b).clone(), 0xffa060, Math.max(4, (b.type === "belt" ? 4 : b.size) * 5), 0.9);
   toast(`🕳️ ${h.name} swallowed ${b.name}!`, b.civs?.length ? "Everyone who lived there is gone forever." : "It got sucked in and disappeared forever. The black hole grew a little bigger.");
@@ -721,6 +851,7 @@ const ADD = [
   { type: "belt", icon: "🪨", label: "Asteroids", pick: () => startPlace("belt", {}, "Tap in space around a star to make an asteroid belt") },
   { type: "blackhole", icon: "🕳️", label: "Black Hole", pick: () => startPlace("blackhole", {}, "Tap in space to put the black hole") },
   { type: "nebula", icon: "🌌", label: "Nebula", pick: () => pickFrom("Pick a nebula color", NEB_COLORS.map((c, i) => ({ icon: ["💜", "🩷", "💙", "💚", "🧡", "❤️"][i], name: ["Purple", "Pink", "Blue", "Green", "Orange", "Red"][i], go: () => startPlace("nebula", { color: c }, "Tap in space to put the nebula") }))) },
+  { type: "galaxy", icon: "🌀", label: "Galaxy", pick: () => pickFrom("Pick a galaxy", GALAXY_LOOKS.map((g) => ({ icon: g.icon, name: g.name, note: g.arms ? g.arms + " spiral arms" : "A big round ball of stars", go: () => startPlace("galaxy", { core: g.core, arm: g.arm, color: g.arm, arms: g.arms }, "Tap in space to put the galaxy. Put two near each other and watch them crash together!") }))) },
   { type: "ufo", icon: "🛸", label: "UFO", pick: () => startPlace("ufo", {}, "Tap in space to drop a UFO") },
   { type: "station", icon: "🛰️", label: "Station", pick: () => startPlace("station", {}, "Tap a planet to put a space station around it") },
 ];
@@ -856,7 +987,9 @@ function setRay(x, y) { const r = renderer.domElement.getBoundingClientRect(); r
 function pickBody(x, y) {
   setRay(x, y);
   const hits = raycaster.intersectObjects(bodies.map((b) => b.proxy), false);
-  return hits.length ? hits[0].object.userData.body : null;
+  if (!hits.length) return null;
+  const small = hits.find((h) => !/^(galaxy|nebula)$/.test(h.object.userData.body.type)); // things inside a galaxy or cloud win
+  return (small || hits[0]).object.userData.body;
 }
 function planePoint(x, y) { setRay(x, y); const p = new THREE.Vector3(); return raycaster.ray.intersectPlane(plane, p) ? p : controls.target.clone().setY(0); }
 function onDown(e) {
@@ -962,11 +1095,12 @@ function loop() {
   }
   ageStars(sdt);
   gravity(sdt);
+  galaxies(sdt);
   const camPos = camera.position;
   for (const b of bodies) {
     const p = wpos(b); b.root.position.copy(p);
     const d = camPos.distanceTo(p);
-    if (b.type !== "belt") b.proxy.scale.setScalar(Math.max((b.type === "nebula" ? b.size * 0.4 : b.size * 1.15) / (b.type === "ufo" || b.type === "station" ? b.size : 1), d * 0.025 / (b.type === "ufo" || b.type === "station" ? b.size : 1)));
+    if (b.type !== "belt") b.proxy.scale.setScalar(Math.max((b.type === "nebula" ? b.size * 0.4 : b.type === "galaxy" ? b.size * 0.2 : b.size * 1.15) / (b.type === "ufo" || b.type === "station" ? b.size : 1), d * 0.025 / (b.type === "ufo" || b.type === "station" ? b.size : 1)));
     if (b.type === "planet") {
       if (b !== editing) b.spin.rotation.y += sdt * b.spinSpeed;
       if (b.civs.length) {
@@ -980,6 +1114,7 @@ function loop() {
       }
     } else if (b.type === "sun") { const k = 1 + Math.sin(performance.now() * 0.002 + b.id) * 0.03; b.g1.scale.setScalar(b.size * (b.swell || 1) * 4.2 * k); }
     else if (b.type === "blackhole") b.disk.rotation.z += rdt * 0.8;
+    else if (b.type === "galaxy") b.spin.rotation.y += sdt * b.spinSpeed;
     else if (b.type === "comet") updateTail(b, p);
     else if (b.type === "ufo") updateUFO(b, rdt, sdt);
     else if (b.type === "station") b.ship.rotation.y += rdt * 0.6;
@@ -1020,7 +1155,7 @@ function loop() {
   if (Math.abs(viewOff) > 0.5) camera.setViewOffset(innerWidth, innerHeight, 0, viewOff, innerWidth, innerHeight); else if (camera.view && camera.view.enabled) camera.clearViewOffset();
   controls.update();
   for (const b of bodies) if (b.type === "blackhole") b.zone.visible = sel === b && b.pull > 0;
-  if (sel && sel.type !== "belt") { const p = wpos(sel); selMark.position.copy(p); const d = camPos.distanceTo(p), r = sel.type === "nebula" ? sel.size * 1.2 : (sel.size || 1) * 3; selMark.scale.setScalar(Math.max(r, d * 0.05)); selMark.visible = !editing && d > r * 2.2; }
+  if (sel && sel.type !== "belt") { const p = wpos(sel); selMark.position.copy(p); const d = camPos.distanceTo(p), r = sel.type === "nebula" || sel.type === "galaxy" ? sel.size * 1.2 : (sel.size || 1) * 3; selMark.scale.setScalar(Math.max(r, d * 0.05)); selMark.visible = !editing && d > r * 2.2; }
   renderer.render(scene, camera);
   saveTimer += rdt; if (saveTimer > 8) { saveTimer = 0; if (dirty) save(); }
 }
@@ -1058,6 +1193,7 @@ function serialize() {
       if (b.type === "blackhole") o.pull = b.pull;
       if (b.type === "comet") Object.assign(o, { a: b.a, e: b.e, w: b.w, th: b.th });
       if (b.type === "belt" || b.type === "nebula") o.seed = b.seed;
+      if (b.type === "galaxy") Object.assign(o, { seed: b.seed, core: b.core, arm: b.color, arms: b.arms, spinSpeed: b.spinSpeed, drift: b.drift, merges: b.merges, tx: b.disc.rotation.x, tz: b.disc.rotation.z });
       return o;
     }),
   };
@@ -1135,6 +1271,7 @@ function showHelp() {
   <p><b>Paint planets:</b> pick a planet and press <b>🖌️ Edit Surface</b>. Choose a material and drag on the planet. Water sinks, mountains and snow rise up. Use Raise, Lower and Smooth to shape the land.</p>
   <p><b>Life:</b> press <b>🧍 Add People</b> or <b>👽 Add Aliens</b> on a planet with land. Speed up time with the buttons at the top. They grow from the Stone Age to farming, pyramids, castles, factories, skyscrapers, rockets, and finally starships that fly to your other planets!</p>
   <p><b>Chaos:</b> hit a planet with a ☄️ meteor, or make a star go 💥 supernova. Stars get old on their own: after billions of years they swell up red and explode! Black holes pull in and swallow anything that gets too close.</p>
+  <p><b>Galaxies:</b> add a 🌀 Galaxy. Put two near each other and they pull together and crash into one giant galaxy, with a huge black hole in the middle and brand-new stars and planets!</p>
   <p><b>See their towns:</b> on a planet with life, press <b>👀 See their towns</b> to fly down to the ground and look at what they built.</p>
   <p><b>${dev === "phone" ? "Phone controls" : "Controls"}:</b> ${dev === "phone" ? "1 finger drag = look around · pinch = zoom · 2 finger drag = slide · tap = pick (tap again to fly there)" : "drag = look around · wheel = zoom · right-drag = slide · click = pick (click again to fly there) · Space = pause · Delete = remove · F = fly to it · Esc = back"}</p>`;
   $("picker").classList.remove("hidden");
