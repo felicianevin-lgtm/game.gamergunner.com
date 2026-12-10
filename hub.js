@@ -12,7 +12,7 @@
 // Testing on this computer: add ?relay=http://localhost:8788 to use the local relay (it's kept while you click around).
 (function () {
   "use strict";
-  var PROD_RELAY = "https://live.theggverse.com";
+  var PROD_RELAY = /(^|\.)gunner-verse\.com$/.test(location.hostname) ? "https://live.gunner-verse.com" : "https://live.theggverse.com"; // each site address uses the server address on its own domain, so a school block on one domain leaves the other working
   var relayParam = new URLSearchParams(location.search).get("relay");
   try { if (relayParam) sessionStorage.setItem("gg_relay", relayParam); else relayParam = sessionStorage.getItem("gg_relay"); } catch (e) {}
   var RELAY = (relayParam || PROD_RELAY).replace(/^ws/, "http").replace(/\/$/, "");
