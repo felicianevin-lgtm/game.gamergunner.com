@@ -30,7 +30,7 @@ const STYLES = [
   { wall: "#a4503a", win: "#2a2a30", frame: "#d8c0a8", chunk: 0x9a4a36 }, // red brick
   { wall: "#3f8a7a", win: "#0f2c2a", frame: "#bfe8dc", chunk: 0x3f8a7a }, // green glass
 ];
-const FLOOR_H = 3.6, BAY_W = 3.2; // (one window = one floor high, one bay wide)
+const FLOOR_H = 3.6, BAY_W = 3.2, DOOM = 300; // (one window = one floor high, one bay wide; DOOM: one hit this big = the building falls a few seconds later)
 function windowTex(st, lit) {
   const c = document.createElement("canvas"); c.width = 64; c.height = 64; const g = c.getContext("2d");
   g.fillStyle = lit ? "#000000" : st.wall; g.fillRect(0, 0, 64, 64);
@@ -91,7 +91,7 @@ export class City {
     }
   }
   addTower(x, z, hx, hz, h, style, k) {
-    const y0 = this.y, g = new THREE.Group(); g.position.set(x, y0, z); this.root.add(g);
+    const y0 = this.y, g = new THREE.Group(), bh = h; g.position.set(x, y0, z); this.root.add(g);
     const body = new THREE.Mesh(towerGeo(hx * 2, h, hz * 2), this.mats[style]); body.castShadow = body.receiveShadow = true; g.add(body);
     // a setback top section + roof stuff on the taller ones
     const parts = [body];
@@ -101,7 +101,7 @@ export class City {
     if (h > 80) { roof.cyl(0.18, 10, 0, 0.6, 0, 0xc8ccd4, 6); roof.ball(0.35, 0, 10.8, 0, 0xff2a2a, "glow"); }
     for (const m of roof.finish(g)) parts.push(m);
     const col = addBox(x, z, hx, hz, 0, y0 + h); col.real = true;
-    const t = { x, z, hx, hz, y0, h, style, g, parts, col, hp: 0, max: Math.round(160 + h * 7), state: "ok", holes: [], fires: [], fallT: 0, downT: 0, tilt: [rnd(-1, 1), rnd(-1, 1)] };
+    const t = { x, z, hx, hz, y0, h, style, g, parts, col, hp: 0, max: Math.round(160 + h * 7), state: "ok", holes: [], fires: [], fallT: 0, downT: 0, tilt: [rnd(-1, 1), rnd(-1, 1)], bh, doomT: 0 };
     t.hp = t.max; this.towers.push(t); return t;
   }
   // ------------------------------------------------------------ damage
@@ -113,6 +113,7 @@ export class City {
   hit(t, dmg, x, y, z, quiet) {
     if (!t || t.state !== "ok" || !(dmg > 0)) return;
     const fx = this.api.fx, st = STYLES[t.style], was = t.hp / t.max;
+    if (this.chainGen) t.gen = Math.max(t.gen || 0, this.chainGen); // (hit by a falling building: part of a chain reaction)
     t.hp -= dmg;
     // where on the wall: the nearest face
     const lx = clamp(x - t.x, -t.hx, t.hx), lz = clamp(z - t.z, -t.hz, t.hz), hy = clamp(y - t.y0, 1.5, t.h - 1.5);
@@ -121,14 +122,14 @@ export class City {
     const n = Math.round(clamp(dmg / 8, 4, 40));
     this.api.crash.chunks2(t.x + px, t.y0 + hy, t.z + pz, n, st.chunk, 8 + Math.min(16, dmg / 12), clamp(0.4 + dmg / 300, 0.4, 1.6));
     fx.sparks(t.x + px, t.y0 + hy, t.z + pz, 8); fx.dust(t.x + px, t.y0 + hy, t.z + pz, Math.min(12, n), 0x9a948c, 1.6);
-    // a hole punched in the wall (a big hit = a big hole), with a black burn mark around it
-    if (dmg >= 12 && t.holes.length < 18) {
-      const s = clamp(dmg / 25, 1.2, 9), hole = new THREE.Mesh(this.box, this.holeM), burn = new THREE.Mesh(this.box, this.burnM);
-      hole.scale.set(onX ? 0.4 : s, s * 0.7, onX ? s : 0.4); burn.scale.set(onX ? 0.2 : s * 1.8, s * 1.4, onX ? s * 1.8 : 0.2);
-      for (const m of [hole, burn]) { m.position.set(px, hy, pz); t.g.add(m); }
-      t.holes.push(hole, burn);
-      if (dmg >= 40 && t.fires.length < 6) { const f = new THREE.Mesh(this.cone, this.fireM); f.position.set(px * 1.02, hy - s * 0.3, pz * 1.02); f.scale.setScalar(s * 0.45); t.g.add(f); t.fires.push(f); }
-    }
+    // a hole torn in the wall (a big hit = a big hole): snapped floors, bent steel, cracks + soot (scar())
+    if (dmg >= 12) this.scar(t, px, hy, pz, onX, clamp(dmg / 25, 1.2, 10), dmg);
+    if (dmg >= 30) this.api.crash.chunks2(t.x + px, t.y0 + hy, t.z + pz, Math.round(clamp(dmg / 25, 3, 14)), 0xbfe0ff, 11, 0.3); // (window glass)
+    t.lastHit = { hy, x, z };
+    // ONE huge hit (a plane crash, a falling building) and the whole thing is coming down in a few seconds
+    // (a building knocked down BY another falling building goes faster, and each step of a chain hits a bit softer,
+    // so a chain reaction is big but dies out instead of flattening the whole city)
+    if (dmg >= DOOM && !t.doomT && t.hp > 0) { t.gen = this.chainGen || 0; this.doom(t, hy, x, z, t.gen ? 3.5 : 5); }
     if (!quiet) { SFX.crash(clamp(dmg / 20, 2, 14)); if (dmg > 60) SFX.bang(2); }
     this.cheer(t.x, t.z, clamp(dmg / 80, 0.3, 1));
     const now = t.hp / t.max;
@@ -148,9 +149,46 @@ export class City {
     }
     this.cheer(x, z, 1);
   }
+  // a building that took one HUGE hit: it creaks, shakes, leans + sheds chunks for a few seconds, then falls
+  doom(t, hy, x, z, secs = 5) {
+    t.doomT = secs; t.doomMax = secs; t.creakT = 0;
+    t.hinge = clamp(hy, t.h * 0.15, t.h * 0.85);
+    let dx = t.x - x, dz = t.z - z, d = Math.hypot(dx, dz);
+    if (d < 0.5) { const a = rnd(0, 6.283); dx = Math.cos(a); dz = Math.sin(a); d = 1; }
+    t.dir = [dx / d, dz / d];
+    SFX.creak(); const me = this.api.me();
+    if (Math.hypot(me.x - t.x, me.z - t.z) < 500) this.api.toast("⚠️🏢 IT’S GOING TO FALL!", "That hit broke its back. It’s coming down in " + Math.round(secs) + " seconds: get clear!", "warn", 2600);
+  }
+  // the doomed building's last seconds (from update())
+  shudder(t, dt, near) {
+    t.doomT -= dt; const k = 1 - clamp(t.doomT / t.doomMax, 0, 1), fx = this.api.fx;
+    t.g.position.set(t.x + rnd(-1, 1) * 0.35 * k, t.y0 - k * 0.6, t.z + rnd(-1, 1) * 0.35 * k);
+    t.g.rotation.x = t.dir[1] * 0.035 * k * k; t.g.rotation.z = -t.dir[0] * 0.035 * k * k; // (leaning the way it will fall)
+    t.creakT -= dt;
+    if (t.creakT <= 0) { t.creakT = rnd(0.7, 1.3); SFX.creak(); if (near) this.api.shake(0.25 + k * 0.35); }
+    if (near && Math.random() < 0.5) {
+      const ex = t.x + t.dir[0] * t.hx, ez = t.z + t.dir[1] * t.hz, y = t.y0 + t.hinge;
+      this.api.crash.chunks2(ex + rnd(-t.hx, t.hx) * Math.abs(t.dir[1]), y + rnd(-2, 2), ez + rnd(-t.hz, t.hz) * Math.abs(t.dir[0]), 2, STYLES[t.style].chunk, 6, 0.9);
+      fx.puff(t.x + rnd(-t.hx, t.hx), y, t.z + rnd(-t.hz, t.hz), rnd(-1, 1), rnd(1, 3), rnd(-1, 1), rnd(2, 4), 0x3a3634, 3, 2.4);
+      if (Math.random() < 0.3) fx.sparks(ex, y, ez, 6);
+    }
+    if (t.doomT <= 0) { t.doomT = 0; this.collapse(t); }
+  }
   collapse(t) {
     if (t.state !== "ok") return;
     t.state = "falling"; t.fallT = 0; t.col.top = t.y0 + 4; // (the rubble pile)
+    if (!t.hinge) { const L = t.lastHit; t.hinge = clamp(L ? L.hy : t.h * 0.5, t.h * 0.2, t.h * 0.8); if (!t.dir) { let dx = L ? t.x - L.x : rnd(-1, 1), dz = L ? t.z - L.z : rnd(-1, 1); const d = Math.hypot(dx, dz) || 1; t.dir = [dx / d, dz / d]; } }
+    // the bottom part pancakes down into its dust; everything above the break comes off in one piece + TOPPLES
+    t.g.rotation.set(0, 0, 0); t.g.position.set(t.x, t.y0, t.z);
+    const hinge = Math.min(t.hinge, t.bh - 2); t.parts[0].scale.y = hinge / t.bh; for (let i = 1; i < t.parts.length; i++) t.parts[i].visible = false;
+    for (const h of t.holes) if (h.y > hinge) h.g.visible = false;
+    const topH = t.h - hinge, [dx, dz] = t.dir, ex = dx * t.hx, ez = dz * t.hz;
+    const piv = new THREE.Group(); piv.position.set(t.x + ex, t.y0 + hinge, t.z + ez); this.root.add(piv);
+    const body = new THREE.Mesh(towerGeo(t.hx * 2, topH, t.hz * 2), this.mats[t.style]); body.position.set(-ex, 0, -ez); body.castShadow = true; piv.add(body);
+    const rb = new Batch(); rb.at(-ex, topH, -ez); rb.box(t.hx * 2 + 0.6, 0.6, t.hz * 2 + 0.6, 0, 0, 0, 0x5a5e66); rb.box(3, 2.4, 3, t.hx * 0.4, 0.6, -t.hz * 0.3, 0x8a8e96);
+    rb.at(-ex, 0, -ez); rb.box(t.hx * 2 - 0.4, 0.5, t.hz * 2 - 0.4, 0, -0.3, 0, 0x2a2420); // (the torn-off bottom: dark)
+    rb.finish(piv);
+    t.top = { piv, topH, th: 0.1, w: 0.3, axis: new THREE.Vector3(dz, 0, -dx), hinge, done: false };
     const me = this.api.me(), d = Math.hypot(me.x - t.x, me.z - t.z);
     this.api.shake(d < 120 ? 1 : d < 300 ? 0.5 : 0.15); SFX.crash(14); SFX.bang(3); setTimeout(() => SFX.crash(12), 400); setTimeout(() => SFX.crash(9), 1100);
     this.api.toast("💥🏢 IT’S COMING DOWN!", "You brought the whole building down!", "good", 3200);
@@ -165,9 +203,99 @@ export class City {
     b.box(t.hx * 1.9, 1.2, t.hz * 1.9, 0, 0, 0, 0x6a6560);
     const ms = b.finish(this.root); t.pile = new THREE.Group(); for (const m of ms) { this.root.remove(m); t.pile.add(m); } this.root.add(t.pile);
   }
+  // a hole torn in the wall at (px, hy, pz) (tower-local), size s: dark ragged hole, snapped floor slabs sticking out,
+  // bent steel beams + rebar, cracks running across the wall, a scorch mark + a soot streak up the wall, maybe fire
+  scar(t, px, hy, pz, onX, s, dmg) {
+    // a hit close to an old hole makes that hole bigger instead of adding a new one
+    const old = t.holes.find((h) => Math.hypot(h.x - px, h.y - hy, h.z - pz) < (h.s + s) * 0.45);
+    if (old) { if (s > old.s * 0.6) { const k = clamp((old.s + s * 0.5) / old.s, 1, 1.6); old.s *= k; old.g.scale.multiplyScalar(k); } return; }
+    if (t.holes.length >= 14) return;
+    const yaw = onX ? (px > 0 ? Math.PI / 2 : -Math.PI / 2) : (pz > 0 ? 0 : Math.PI), H = s * 0.75;
+    const g = new THREE.Group(); g.position.set(px, hy, pz); g.rotation.y = yaw; // (local: x along the wall, z out of it)
+    const b = new Batch(); b.at(0, 0, 0, 0);
+    const DARK = 0x0b0908, CONC = 0x9a958c, STEEL = 0x4a4642, RUST = 0x8a4a28;
+    b.box(s, H, 0.5, 0, -H / 2, -0.15, DARK);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.283 + rnd(-0.3, 0.3), w = rnd(0.22, 0.5) * s; b.box(w, w * rnd(0.4, 0.9), 0.5, Math.cos(a) * s * 0.5, Math.sin(a) * H * 0.5 - w * 0.3, -0.15, DARK); }
+    // snapped floors (a slab every floor, some hanging out of the hole, tipped down)
+    for (let y = -H / 2 + 0.5; y < H / 2 - 0.2; y += Math.min(FLOOR_H, Math.max(1, H * 0.45))) {
+      const d = rnd(0.6, 1.8); b.box(s * rnd(0.5, 0.95), 0.3, d, rnd(-0.15, 0.15) * s, y, d / 2 - 0.3, CONC, "solid", rnd(-0.3, 0.3));
+      if (Math.random() < 0.6) b.box(rnd(0.6, 1.4), 0.25, rnd(0.6, 1.2), rnd(-0.4, 0.4) * s, y - rnd(0.3, 0.8), rnd(0.4, 1), CONC, "solid", rnd(-1, 1)); // (a broken bit, hanging)
+    }
+    // twisted steel + rebar poking out
+    const nb = 3 + Math.round(s * 0.6);
+    for (let i = 0; i < nb; i++) { const L = rnd(0.6, 1.6) + s * 0.2, thin = Math.random() < 0.5; b.box(thin ? 0.07 : 0.2, thin ? 0.07 : 0.2, L, rnd(-0.45, 0.45) * s, rnd(-0.45, 0.4) * H, L / 2 - 0.25, thin ? RUST : STEEL, "solid", rnd(-0.7, 0.7)); }
+    // cracks: jagged lines running out from the edge of the hole across the wall
+    const nc = 3 + Math.round(s * 0.5);
+    for (let c = 0; c < nc; c++) {
+      const a = rnd(0, 6.283); let x = Math.cos(a) * s * 0.45, y = Math.sin(a) * H * 0.45; const ax = Math.cos(a), ay = Math.sin(a);
+      for (let j = 0; j < 4 + Math.round(s * 0.4); j++) {
+        const L = rnd(0.3, 0.8) * (0.4 + s * 0.15), horiz = Math.random() < Math.abs(ax) * 0.8 + 0.1, th = 0.06 * (1 - j * 0.1) + 0.025;
+        if (horiz) { const nx = x + Math.sign(ax || 1) * L; b.box(L + th, th, 0.12, (x + nx) / 2, y - th / 2, 0.04, DARK); x = nx; }
+        else { const ny = y + Math.sign(ay || 1) * L; b.box(th, L + th, 0.12, x, Math.min(y, ny) - th / 2, 0.04, DARK); y = ny; }
+      }
+    }
+    b.finish(g);
+    // scorch + a soot streak going up the wall (see-through, dark)
+    const burn = new THREE.Mesh(this.box, this.burnM); burn.scale.set(s * 1.6, H * 1.6, 0.1); burn.position.z = 0.06; g.add(burn);
+    const soot = new THREE.Mesh(this.box, this.burnM); soot.scale.set(s * 1.1, s * 3.2, 0.1); soot.position.set(rnd(-0.2, 0.2) * s, H * 0.4 + s * 1.6, 0.07); g.add(soot);
+    if (dmg >= 40 && t.fires.length < 16) for (let i = 0; i < (s > 4 ? 3 : 1); i++) { const f = new THREE.Mesh(this.cone, this.fireM); f.position.set(rnd(-0.35, 0.35) * s, -H * 0.48, rnd(-0.1, 0.3)); f.scale.setScalar(clamp(s * rnd(0.12, 0.2), 0.3, 1.4)); g.add(f); t.fires.push(f); }
+    t.g.add(g); t.holes.push({ g, x: px, y: hy, z: pz, s });
+  }
+  // the broken-off top tipping over around its bottom edge (faster + faster), until it smashes into something
+  topple(t, dt, e) {
+    const T = t.top, L = T.topH;
+    T.w += (3 * 9.8 / Math.max(12, L)) * Math.sin(T.th + 0.05) * dt; T.th += T.w * dt;
+    T.piv.position.y = t.y0 + T.hinge * (1 - e);
+    T.piv.quaternion.setFromAxisAngle(T.axis, T.th);
+    // where is it now? check points along its middle: has it hit the ground, or another building?
+    // (its leading bottom edge runs from the pivot, along the fall direction, tipped over by th)
+    const [dx, dz] = t.dir, s = Math.sin(T.th), c = Math.cos(T.th), P = T.piv.position;
+    for (let f = 0.3; f <= 1.001; f += 0.1) {
+      const x = P.x + dx * s * L * f, z = P.z + dz * s * L * f, y = P.y + c * L * f;
+      if (y <= groundAt(x, z) + 1) { this.smash(t); return; }
+      for (const o of this.towers) if (o !== t && o.state === "ok" && Math.abs(x - o.x) < o.hx + 1 && Math.abs(z - o.z) < o.hz + 1 && y < o.y0 + o.h + 1) { this.smash(t); return; }
+    }
+    if (T.th > 1.7) this.smash(t);
+    if (Math.random() < 0.5) this.api.fx.puff(T.piv.position.x, T.piv.position.y, T.piv.position.z, rnd(-2, 2), rnd(0, 2), rnd(-2, 2), rnd(3, 5), 0xb0a898, 3, 2.2);
+  }
+  // the falling top lands: it bursts into a long line of rubble + dust, knocks trees flying, and any building
+  // it lands on takes a HUGE hit (which can bring THAT one down too: a chain reaction!)
+  smash(t) {
+    const T = t.top; T.done = true; T.piv.visible = false;
+    const [dx, dz] = t.dir, s = Math.sin(T.th), c = Math.cos(T.th), L = T.topH, R = Math.max(t.hx, t.hz), fx = this.api.fx, me = this.api.me();
+    const hitT = new Set(), col = STYLES[t.style].chunk, deb = new Batch(), rr = seeded(Math.round(t.x * 13 + t.z * 7));
+    const mass = clamp(L * (t.hx + t.hz) / 400, 0.6, 3);
+    for (let f = 0; f <= 1.001; f += 0.08) {
+      const x = T.piv.position.x + dx * s * L * f, z = T.piv.position.z + dz * s * L * f, y = Math.max(groundAt(x, z), T.piv.position.y + c * L * f - R * s);
+      this.api.crash.chunks2(x, y + 1, z, 5, col, 14, 1.6); fx.dust(x, y + 1, z, 6, 0xb8b0a0, 2.5);
+      for (const o of this.towers) {
+        if (o === t || o.state !== "ok" || hitT.has(o)) continue;
+        if (Math.abs(x - o.x) < o.hx + R * 0.6 && Math.abs(z - o.z) < o.hz + R * 0.6 && y < o.y0 + o.h + 2) {
+          hitT.add(o); this.chainGen = (t.gen || 0) + 1; const gn = t.gen || 0; this.hit(o, gn ? Math.min(200, 160 * mass) : DOOM + 40, x, Math.min(y, o.y0 + o.h - 2), z, true); this.chainGen = 0;
+        }
+      }
+      // the rubble line on the ground
+      const gx = x, gz = z, gy = groundAt(gx, gz);
+      if (f > 0.15) for (let i = 0; i < 3; i++) { const w = 1.5 + rr() * R * 0.5; deb.at(gx + (rr() - 0.5) * R * 1.4, gy, gz + (rr() - 0.5) * R * 1.4, rr() * 6.28); deb.box(w, 0.6 + rr() * 2.4, w * (0.6 + rr() * 0.6), 0, 0, 0, new THREE.Color(col).offsetHSL(0, 0, (rr() - 0.5) * 0.2).getHex()); }
+      if (Math.abs(f - 0.5) < 0.05 || f > 0.95) this.impact(x, y, z, R + 14, "collapse");
+    }
+    t.debris = deb.finish(this.root);
+    const x = T.piv.position.x + dx * s * L, z = T.piv.position.z + dz * s * L;
+    explode(x, groundAt(x, z) + 2, z, 1.2);
+    const d = Math.hypot(me.x - x, me.z - z); this.api.shake(d < 100 ? 1 : d < 250 ? 0.6 : 0.2);
+    SFX.crash(14); SFX.bang(3); setTimeout(() => SFX.crash(11), 250);
+    if (hitT.size) this.api.toast("💥🏢➡️🏢 IT FELL ON ANOTHER BUILDING!", hitT.size > 1 ? "It smashed " + hitT.size + " buildings! They’re going down too!" : "That one’s going down too!", "good", 3000);
+    this.cheer(x, z, 1, 6);
+    this.root.remove(T.piv); this.drop(T.piv);
+  }
+  drop(o) { o.traverse((m) => { if (m.geometry && m.geometry !== this.box && m.geometry !== this.cone) m.geometry.dispose(); }); }
   rebuild(t) {
     t.state = "ok"; t.hp = t.max; t.col.top = t.y0 + t.h; t.g.visible = true; t.g.position.set(t.x, t.y0, t.z); t.g.rotation.set(0, 0, 0);
-    for (const m of t.holes) t.g.remove(m); for (const f of t.fires) t.g.remove(f); t.holes = []; t.fires = [];
+    for (const h of t.holes) { t.g.remove(h.g); this.drop(h.g); } t.holes = []; t.fires = [];
+    t.parts[0].scale.y = 1; for (const p of t.parts) p.visible = true;
+    if (t.top) { this.root.remove(t.top.piv); this.drop(t.top.piv); t.top = null; }
+    if (t.debris) { for (const m of t.debris) { this.root.remove(m); m.geometry.dispose(); } t.debris = null; }
+    t.doomT = 0; t.hinge = 0; t.dir = null; t.lastHit = null; t.gen = 0;
     if (t.pile) t.pile.visible = false;
   }
   // a driven ride bumping into a tower: damage from how hard it stopped (called every step by main.js)
@@ -341,19 +469,22 @@ export class City {
     this.smokeT -= dt; const puff = this.smokeT <= 0; if (puff) this.smokeT = 0.12;
     for (const t of this.towers) {
       if (t.state === "ok") {
+        if (t.doomT > 0) { this.shudder(t, dt, Math.abs(me.x - t.x) < 500 && Math.abs(me.z - t.z) < 500); if (t.state !== "ok") continue; }
         if (!puff || Math.abs(me.x - t.x) > 400 || Math.abs(me.z - t.z) > 400) continue;
         const k = t.hp / t.max;
         // smoke from the holes (black + thick when it's badly hurt), fire flickers
-        if (k < 0.75 && t.holes.length) for (let j = 0; j < t.holes.length; j += 2) if (Math.random() < (k < 0.4 ? 0.7 : 0.25)) { const h = t.holes[j]; fx.puff(t.x + h.position.x, t.y0 + h.position.y + 1, t.z + h.position.z, rnd(-0.6, 0.6), 2.5 + Math.random() * 2, rnd(-0.6, 0.6), 1.2 + (1 - k) * 2.2, k < 0.4 ? 0x2a2624 : 0x6a6a6a, 3, 2.6); }
+        if ((k < 0.75 || t.doomT) && t.holes.length) for (const h of t.holes) if (Math.random() < (k < 0.4 || t.doomT ? 0.7 : 0.25)) { fx.puff(t.x + h.x, t.y0 + h.y + 1, t.z + h.z, rnd(-0.6, 0.6), 2.5 + Math.random() * 2, rnd(-0.6, 0.6), 1.2 + (1 - k) * 2.2, k < 0.4 ? 0x2a2624 : 0x6a6a6a, 3, 2.6); }
         for (const f of t.fires) { const s = f.userData.s || (f.userData.s = f.scale.x); f.scale.set(s * rnd(0.8, 1.1), s * rnd(0.8, 1.4), s * rnd(0.8, 1.1)); }
       } else if (t.state === "falling") {
         // the tower sinks into its own dust cloud, leaning over a bit, while chunks rain down
         t.fallT += dt; const k = clamp(t.fallT / 4.2, 0, 1), e = k * k;
-        t.g.position.y = t.y0 - t.h * e; t.g.rotation.x = t.tilt[0] * 0.12 * e; t.g.rotation.z = t.tilt[1] * 0.12 * e;
+        t.g.position.y = t.y0 - (t.top ? t.top.hinge : t.h) * e; t.g.rotation.x = t.tilt[0] * 0.12 * e; t.g.rotation.z = t.tilt[1] * 0.12 * e;
+        if (t.top && !t.top.done) this.topple(t, dt, e);
         t.g.position.x = t.x + Math.sin(this.t * 40) * 0.25 * (1 - k);
         if (Math.random() < 0.6) { const a = rnd(0, 6.283), rr = Math.max(t.hx, t.hz) * rnd(0.8, 1.6); fx.puff(t.x + Math.cos(a) * rr, t.y0 + rnd(0, 6), t.z + Math.sin(a) * rr, Math.cos(a) * 6, rnd(1, 4), Math.sin(a) * 6, rnd(3, 6), 0xb0a898, 3.5, 2.2); }
         if (Math.random() < 0.25) this.api.crash.chunks2(t.x + rnd(-t.hx, t.hx), t.y0 + Math.max(2, t.h * (1 - e)), t.z + rnd(-t.hz, t.hz), 3, STYLES[t.style].chunk, 9, 1.4);
         if (k >= 1) {
+          if (t.top && !t.top.done) this.smash(t);
           t.state = "down"; t.downT = 0; t.g.visible = false; this.rubble(t);
           this.impact(t.x, t.y0 + 4, t.z, Math.max(t.hx, t.hz) + 16, "collapse");
           for (let i = 0; i < 16; i++) { const a = rnd(0, 6.283); fx.puff(t.x + Math.cos(a) * t.hx, t.y0 + 2, t.z + Math.sin(a) * t.hz, Math.cos(a) * 9, rnd(0.5, 2), Math.sin(a) * 9, rnd(4, 7), 0xb8b0a0, 5, 2.5); }
