@@ -1,6 +1,6 @@
 // Talking to the GunnerVerse relay from the studio and the play page (same address rules as the home page, hub.js):
 // ?relay=http://localhost:8788 tests against a local relay and is remembered for this tab.
-const PROD_RELAY = "https://gamergunner-relay.gamergunner-relay.workers.dev";
+const PROD_RELAY = "https://live.theggverse.com";
 let relayParam = new URLSearchParams(location.search).get("relay");
 try { if (relayParam) sessionStorage.setItem("gg_relay", relayParam); else relayParam = sessionStorage.getItem("gg_relay"); } catch {}
 export const RELAY = (relayParam || PROD_RELAY).replace(/^ws/, "http").replace(/\/$/, "");

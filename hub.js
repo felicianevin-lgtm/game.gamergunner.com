@@ -12,7 +12,7 @@
 // Testing on this computer: add ?relay=http://localhost:8788 to use the local relay (it's kept while you click around).
 (function () {
   "use strict";
-  var PROD_RELAY = "https://gamergunner-relay.gamergunner-relay.workers.dev";
+  var PROD_RELAY = "https://live.theggverse.com";
   var relayParam = new URLSearchParams(location.search).get("relay");
   try { if (relayParam) sessionStorage.setItem("gg_relay", relayParam); else relayParam = sessionStorage.getItem("gg_relay"); } catch (e) {}
   var RELAY = (relayParam || PROD_RELAY).replace(/^ws/, "http").replace(/\/$/, "");
