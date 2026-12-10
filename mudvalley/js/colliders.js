@@ -24,10 +24,10 @@ export function near(x, z, r, out = []) {
 }
 
 // push a circle (x, z, r) out of anything it overlaps. Returns { x, z, nx, nz, hit } (hit = how deep it went)
-const res = { x: 0, z: 0, nx: 0, nz: 0, hit: 0, top: 0 };
+const res = { x: 0, z: 0, nx: 0, nz: 0, hit: 0, top: 0, real: false }; // (real: the hit thing's top is its true height, e.g. a Crash City tower)
 const list = [];
 export function pushOut(x, z, r, y = 0) {
-  res.hit = 0; res.nx = 0; res.nz = 0; res.top = -1e9;
+  res.hit = 0; res.nx = 0; res.nz = 0; res.top = -1e9; res.real = false;
   for (const o of near(x, z, r + 4, list)) {
     if (y > o.top) continue;
     if (o.box) {
@@ -41,7 +41,7 @@ export function pushOut(x, z, r, y = 0) {
         if (px < pz) { ex = Math.sign(lx) || 1; ez = 0; pen = px + r; } else { ex = 0; ez = Math.sign(lz) || 1; pen = pz + r; }
       }
       const nx = ex * o.c + ez * o.s, nz = -ex * o.s + ez * o.c;
-      x += nx * pen; z += nz * pen; res.nx += nx; res.nz += nz; res.hit = Math.max(res.hit, pen); res.top = Math.max(res.top, o.top);
+      x += nx * pen; z += nz * pen; res.nx += nx; res.nz += nz; res.hit = Math.max(res.hit, pen); res.top = Math.max(res.top, o.top); if (o.real) res.real = true;
     } else {
       const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), m = r + o.r;
       if (d >= m) continue;

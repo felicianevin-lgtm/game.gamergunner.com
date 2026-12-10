@@ -83,8 +83,10 @@ export function startPlay(world, game, opts) {
 
   // ---------------------------------------------------------------- input
   const keys = new Set();
+  let inputOff = false; // (the studio's Scene view while playing: the keys and mouse are for the studio camera)
   const onKey = (e) => {
-    if (e.target && e.target.tagName === "INPUT") return; // (typing the dev menu code)
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return; // (typing the dev menu code)
+    if (inputOff) { keys.clear(); return; }
     const k = e.key.toLowerCase();
     if (e.type === "keydown") {
       if (e.key === "Escape") { stop(); return; }
@@ -94,18 +96,28 @@ export function startPlay(world, game, opts) {
       if (host && wantKeys && !e.repeat) host.event("key", k === " " ? "space" : k);
       if (["w", "a", "s", "d", " ", "arrowleft", "arrowright", "arrowup", "arrowdown", "shift"].includes(k)) e.preventDefault();
       keys.add(k);
-    } else keys.delete(k);
+    } else { keys.delete(k); if (host && wantKeys) host.event("keyup", k === " " ? "space" : k); }
   };
   let drag = null;
   const canvas = world.renderer.domElement;
   let press = null;
-  const onDown = (e) => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; press = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId); };
+  const mouse = { x: 50, y: 50, down: false };
+  const mousePct = (e) => { const r = canvas.getBoundingClientRect(); return [r3(((e.clientX - r.left) / Math.max(1, r.width)) * 100), r3(((e.clientY - r.top) / Math.max(1, r.height)) * 100)]; };
+  const onDown = (e) => {
+    if (inputOff) return;
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; press = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+    const m = mousePct(e); mouse.x = m[0]; mouse.y = m[1]; mouse.down = true; if (host && wantMouse) host.event("mdown", "", m);
+  };
   const onMove = (e) => {
+    if (inputOff) return;
+    if (wantMouse && e.target === canvas) { const m = mousePct(e); mouse.x = m[0]; mouse.y = m[1]; }
     if (!drag || e.pointerId !== drag.id) return; // (a finger on the joystick doesn't turn the camera)
     camYaw -= (e.clientX - drag.x) * 0.006; camPitch = Math.max(-0.2, Math.min(1.3, camPitch + (e.clientY - drag.y) * 0.005));
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
   };
   const onUp = (e) => {
+    if (mouse.down) { mouse.down = false; if (host && wantMouse) host.event("mup", "", mousePct(e)); }
+    if (inputOff) { drag = null; press = null; return; }
     if (drag && e.pointerId === drag.id) drag = null;
     if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) clickWorld(e.clientX, e.clientY);
     press = null;
@@ -130,7 +142,7 @@ export function startPlay(world, game, opts) {
     }
     attack();
   }
-  const onWheel = (e) => { camDist = Math.max(5, Math.min(Math.max(40, fit.dist * 2), camDist + e.deltaY * 0.02 * Math.max(1, fit.dist / 14))); e.preventDefault(); };
+  const onWheel = (e) => { if (inputOff) return; camDist = Math.max(5, Math.min(Math.max(40, fit.dist * 2), camDist + e.deltaY * 0.02 * Math.max(1, fit.dist / 14))); e.preventDefault(); };
   window.addEventListener("keydown", onKey); window.addEventListener("keyup", onKey);
   canvas.addEventListener("pointerdown", onDown); window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
   canvas.addEventListener("wheel", onWheel, { passive: false });
@@ -448,7 +460,8 @@ export function startPlay(world, game, opts) {
       e.touching = now;
     }
     stepArms(dt);
-    if (host) host.tick(dt, { x: r3(pos.x), y: r3(pos.y), z: r3(pos.z), ry: r3(facing / D2R), coins, health: sc.health }, movedList());
+    stepBodies(dt);
+    if (host) host.tick(dt, { x: r3(pos.x), y: r3(pos.y), z: r3(pos.z), ry: r3(facing / D2R), coins, health: sc.health }, movedList(), wantMouse ? { ms: [mouse.x, mouse.y, mouse.down ? 1 : 0] } : null);
     updateMixers(dt);
     if (guiDirty) drawGui();
 
@@ -457,7 +470,8 @@ export function startPlay(world, game, opts) {
     animateAvatar(player, dt, grounded, Math.hypot(vel.x, vel.z));
     if (held && !driving) poseArm(player.userData.limbs.armR, held.def.kind, armT);
     if (others) { others.update(dt); $("hudPeople").textContent = (others.code ? "🔒 Private " + others.code + " · " : "") + "👥 " + others.count; }
-    const follow = driving ? driving.g.position : pos;
+    const camEnt = scam.follow && entById.get(scam.follow);
+    const follow = camEnt && !camEnt.off ? camEnt.g.position : driving ? driving.g.position : pos;
     camTarget.copy(follow); camTarget.y += driving ? 2 : fit.up;
     if (driving) camYaw += angleDiff(camYaw, driving.yaw) * Math.min(1, dt * 2);
     // camera behind the player, pulled in front of any wall in between
@@ -473,6 +487,11 @@ export function startPlay(world, game, opts) {
     }
     camera.position.copy(camTarget).addScaledVector(camDir, dist);
     camera.lookAt(camTarget);
+    if (scam.p || scam.t) { // (a script put the camera somewhere / made it look at something)
+      if (scam.p) camera.position.set(scam.p[0], scam.p[1], scam.p[2]);
+      camera.lookAt(scam.t ? _p.set(scam.t[0], scam.t[1], scam.t[2]) : camTarget);
+    }
+    if (scam.shakeT > 0) { scam.shakeT -= dt; const k = scam.shake * Math.min(1, scam.shakeT * 4); camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; camera.position.z += (Math.random() - 0.5) * k; }
     if (viewCam) { // looking through a Security Camera: from just in front of its lens
       camera.quaternion.copy(viewCam.g.quaternion);
       camera.position.copy(viewCam.g.position).add(_p.set(0, viewCam.o.size[1] * 0.64, -viewCam.o.size[2] * 0.55).applyQuaternion(viewCam.g.quaternion));
@@ -908,13 +927,14 @@ export function startPlay(world, game, opts) {
 
   // ---------------------------------------------------------------- scripts
   const wantClick = new Set(), wantTouch = new Set(), wantHit = new Set();
-  let wantKeys = false, host = null, pending = [];
+  let wantKeys = false, wantMouse = false, host = null, pending = [];
+  const wantCollide = new Set();
   const r3 = (n) => Math.round(n * 1000) / 1000;
   const known = new Set(game.objects.map((o) => o.id).concat(gui.map((g) => g.id)));
   const scripts = (game.scripts || []).filter((x) => !x.on || known.has(x.on)); // (scripts inside deleted things don't run)
   if (scripts.length) {
-    const things = ents.map((e) => ({ id: e.o.id, kind: "part", type: e.o.type, name: e.o.name, x: e.o.pos[0], y: e.o.pos[1], z: e.o.pos[2], ry: e.o.rot[1],
-      sx: e.o.size[0], sy: e.o.size[1], sz: e.o.size[2], color: e.o.color, visible: true, solid: e.o.solid, text: e.o.text || "", transp: e.o.transp || 0 }))
+    const things = ents.map((e) => ({ id: e.o.id, kind: "part", type: e.o.type, name: e.o.name, x: e.o.pos[0], y: e.o.pos[1], z: e.o.pos[2], ry: e.o.rot[1], rx: e.o.rot[0], rz: e.o.rot[2],
+      sx: e.o.size[0], sy: e.o.size[1], sz: e.o.size[2], color: e.o.color, visible: true, solid: e.o.solid, text: e.o.text || "", transp: e.o.transp || 0, mat: e.o.mat, tag: e.o.tag || "", parent: e.o.parent || "" }))
       .concat(game.objects.filter(isHeldWeapon).map((o) => ({ id: o.id, kind: "weapon", type: "weapon", name: o.name, x: 0, y: 0, z: 0, ry: 0, sx: o.size[0], sy: o.size[1], sz: o.size[2], color: o.color, visible: true, solid: false, text: "", transp: 0 })))
       .concat(gui.map((g) => ({ id: g.id, kind: "gui", type: g.kind, name: g.name, x: g.x, y: g.y, z: 0, ry: 0, sx: g.w || 0, sy: g.h || 0, sz: 0, color: g.color, visible: g.visible, solid: false, text: g.text, transp: g.transp || 0 })));
     host = startScripts(scripts, things, { x: pos.x, y: pos.y, z: pos.z, coins, health: 100 }, {
@@ -927,7 +947,12 @@ export function startPlay(world, game, opts) {
   const _eu = new THREE.Euler();
   function movedList() {
     const m = [];
-    for (const e of ents) if ((e.moving || e.walker) && !e.done) m.push([e.o.id, r3(e.g.position.x), r3(e.g.position.y), r3(e.g.position.z), r3(_eu.setFromQuaternion(e.g.quaternion, "YXZ").y / D2R)]);
+    for (const e of ents) {
+      if (!(e.moving || e.walker || e.body) || e.done) continue;
+      const row = [e.o.id, r3(e.g.position.x), r3(e.g.position.y), r3(e.g.position.z), r3(_eu.setFromQuaternion(e.g.quaternion, "YXZ").y / D2R)];
+      if (e.body) row.push(r3(e.body.v.x), r3(e.body.v.y), r3(e.body.v.z));
+      m.push(row);
+    }
     return m;
   }
   const NUM = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
@@ -976,7 +1001,7 @@ export function startPlay(world, game, opts) {
         if (m && m.userData.play && (m.userData.has(String(b)) || !motionName)) { m.userData.play(String(b) || true); e.clip = true; e.play = null; } // (the model's own animation)
         else if (motionName) { if (m && m.userData.play && e.clip) { m.userData.play(null); e.clip = false; } e.play = name === "auto" || !name ? null : name === "idle" ? "breathe" : name; } // (walk, run, stomp, dance, wave, fly, stop... motion.js withPlay)
       }
-      else if (k === "want") { if (a === "click") wantClick.add(String(b)); else if (a === "touch") wantTouch.add(String(b)); else if (a === "hit") wantHit.add(String(b)); else if (a === "keys") wantKeys = true; }
+      else if (k === "want") { if (a === "click") wantClick.add(String(b)); else if (a === "touch") wantTouch.add(String(b)); else if (a === "hit") wantHit.add(String(b)); else if (a === "keys") wantKeys = true; else if (a === "mouse") wantMouse = true; else if (a === "collide") wantCollide.add(String(b)); }
       else if (k === "hurt" && e) { const n = NUM(b, -1000, 1000); if (n) hurt(e, n, null, null, true); }
       else if (k === "shoot" && a && typeof a === "object" && scriptShots++ < 60) fire({ id: held ? held.def.id : "", look: held ? held.def.look : "wand", kind: "ranged", color: a.color, shotColor: a.color, shotSize: NUM(a.size, 0.05, 3) || 0.25,
         dmg: NUM(a.dmg, 0, 1000) || 0, sp: NUM(a.sp, 5, 300) || 80, grav: NUM(a.drop, 0, 100) || 0, freeze: NUM(a.freeze, 0, 30) || 0, boom: NUM(a.boom, 0, 30) || 0, range: 150, n: Math.round(NUM(a.n, 1, 12) || 1), spread: NUM(a.spread, 0, 60) || 0 });
@@ -1015,7 +1040,182 @@ export function startPlay(world, game, opts) {
       else if (k === "lose" && !won && !lost) { lost = true; $("hudMsg").classList.remove("show"); endScreen(filterText(a, 120) || "Game over!"); sound("lose"); }
       else if (k === "sky" && ["day", "sunset", "night", "space", "backrooms"].includes(a)) world.setSky(a);
       else if (k === "cam") lookThrough(a ? entById.get(a) || null : null);
+      // ---- Unity-style script commands (scripts.js): turning on 3 axes, size on screen, fast color / see-through,
+      // materials, physics, the camera, GUI made by code, console levels, tones, restart
+      else if (k === "rot3" && e && e !== driving) {
+        const r = [b, cc, d].map((v) => NUM(v, -1e6, 1e6)); if (r.includes(null)) continue;
+        e.g.rotation.set(r[0] * D2R, r[1] * D2R, r[2] * D2R); e.o.rot = r.map((v) => v % 360); e.baseQ.copy(e.g.quaternion); e.scripted = true; refreshBoxes(e);
+      }
+      else if (k === "scl" && e) { const v = [b, cc, d].map((x) => NUM(x, 0.01, 100)); if (!v.includes(null)) { e.g.scale.set(v[0], v[1], v[2]); if (e.kBase) e.kBase.s.set(v[0], v[1], v[2]); } }
+      else if (k === "look") {
+        const col = /^#[0-9a-f]{6}$/i.test(b || "") ? b : null, tr = NUM(cc, 0, 100);
+        if (g) { if (col) g.color = col; if (tr != null) g.transp = tr; guiDirty = true; }
+        else if (e) lookOf(e, col, tr);
+      }
+      else if (k === "mat" && e && ["plastic", "smooth", "metal", "neon", "glass", "grass"].includes(b)) { e.o.mat = b; rebuildEnt(e); }
+      else if (k === "body" && e && b && typeof b === "object") {
+        const bd = e.body || (e.body = { v: new THREE.Vector3(), g: false, b: 0, d: 0, ground: false, hits: new Set() });
+        if (Array.isArray(b.v)) bd.v.set(NUM(b.v[0], -500, 500) || 0, NUM(b.v[1], -500, 500) || 0, NUM(b.v[2], -500, 500) || 0);
+        if ("g" in b) bd.g = !!b.g; if ("b" in b) bd.b = NUM(b.b, 0, 1) || 0; if ("d" in b) bd.d = NUM(b.d, 0, 20) || 0;
+        bd.sleep = false; e.scripted = true;
+      }
+      else if (k === "camfollow") scam.follow = typeof a === "string" ? a : "";
+      else if (k === "camfix" && a && typeof a === "object") {
+        const v3 = (v) => (Array.isArray(v) && v.length === 3 && v.every((x) => NUM(x, -1e5, 1e5) != null) ? v.map(Number) : null);
+        scam.p = v3(a.p); scam.t = v3(a.t);
+      }
+      else if (k === "camreset") { scam.p = scam.t = null; scam.follow = ""; camDist = fit.dist; camera.fov = baseFov; camera.updateProjectionMatrix(); }
+      else if (k === "camdist") { const v = NUM(a, 2, 200); if (v != null) camDist = v; }
+      else if (k === "camfov") { const v = NUM(a, 20, 120); if (v != null) { camera.fov = v; camera.updateProjectionMatrix(); } }
+      else if (k === "camshake") { scam.shake = NUM(a, 0, 5) || 0; scam.shakeT = NUM(b, 0, 5) || 0; }
+      else if (k === "ui") uiCmd(a, b, cc);
+      else if (k === "log") out(a === "warn" ? "warn" : a === "error" ? "err" : a === "info" ? "info" : "print", String(b).slice(0, 500));
+      else if (k === "tone") { const sec = Math.floor(time); if (sec !== soundSec) { soundSec = sec; soundsThisSec = 0; } if (++soundsThisSec <= 12) beep(NUM(a, 30, 5000) || 440, NUM(b, 0.02, 3) || 0.2, ["sine", "square", "triangle", "sawtooth"].includes(cc) ? cc : "square"); }
+      else if (k === "restart") setTimeout(() => stop(true), 0);
     }
+  }
+  // ---- the camera from scripts
+  const scam = { follow: "", p: null, t: null, shake: 0, shakeT: 0 };
+  const baseFov = camera.fov;
+  // ---- fast color / see-through (tweens change these every frame): the thing gets its own copies of its materials once
+  function lookOf(e, col, tr) {
+    if (col) e.o.color = col;
+    if (tr != null) { if (tr > 0) e.o.transp = tr; else delete e.o.transp; }
+    if (!e.ownMats) {
+      e.ownMats = [];
+      e.g.traverse((m) => {
+        if (!m.isMesh || !m.material) return;
+        m.material = (Array.isArray(m.material) ? m.material : [m.material]).map((x) => { const c = x.clone(); c.userData.op0 = x.opacity ?? 1; c.userData.tr0 = !!x.transparent; e.ownMats.push(c); return c; });
+        if (m.material.length === 1) m.material = m.material[0];
+      });
+    }
+    for (const mt of e.ownMats) {
+      if (col && mt.color && !mt.map) { mt.color.set(col); if (mt.emissive && mt.emissiveIntensity > 0.5) mt.emissive.set(col); }
+      if (tr != null) { const k = 1 - tr / 100; mt.opacity = mt.userData.op0 * k; mt.transparent = mt.userData.tr0 || k < 1; mt.depthWrite = k > 0.6; }
+    }
+  }
+  // ---- 🪨 physics bodies (a script set velocity / useGravity): they fall, land on solid things, bounce and slide.
+  // (Simple: they stand on the tops of solid boxes and stop at walls; they don't spin.) onCollide fires when they bump into something.
+  const _bx = new THREE.Vector3();
+  function boxTopAt(b, x, z, pad) { // (is (x, z) over this box? then its top)
+    _iq.copy(b.q).invert(); _bx.set(x, b.c.y, z).sub(b.c).applyQuaternion(_iq);
+    return Math.abs(_bx.x) <= b.h.x + pad && Math.abs(_bx.z) <= b.h.z + pad ? b.c.y + b.h.y : null;
+  }
+  function stepBodies(dt) {
+    for (const e of ents) {
+      const bd = e.body; if (!bd || e.off || e.done || e === driving) continue;
+      if (bd.g) bd.v.y -= S.gravity * 0.6 * dt;
+      if (bd.d) bd.v.multiplyScalar(Math.exp(-bd.d * dt));
+      if (bd.v.lengthSq() < 1e-6 && !bd.g) continue;
+      const p = e.g.position, r = Math.max(0.2, Math.min(e.o.size[0], e.o.size[2]) * 0.45 * e.g.scale.x), oldX = p.x, oldZ = p.z;
+      p.addScaledVector(bd.v, dt);
+      bd.ground = false;
+      for (const o of solids()) {
+        if (o === e || o.bounds.c.distanceToSquared(p) > (o.bounds.h.length() + e.o.size[1] + 6) ** 2) continue;
+        for (const b of o.boxes) {
+          const top = boxTopAt(b, p.x, p.z, r * 0.5); if (top == null) continue;
+          const bottom = b.c.y - b.h.y;
+          if (p.y < top && p.y > top - Math.max(1, -bd.v.y * dt * 2 + 0.6)) { // (landing on it)
+            p.y = top; bd.ground = true;
+            if (bd.v.y < 0) bd.v.y = Math.abs(bd.v.y) > 3 ? -bd.v.y * bd.b : 0;
+          } else if (p.y + e.o.size[1] * e.g.scale.y > bottom + 0.05 && p.y < top - 0.05) { // (a wall: back out, bounce off)
+            p.x = oldX; p.z = oldZ;
+            bd.v.x *= -bd.b; bd.v.z *= -bd.b;
+          }
+        }
+      }
+      if (bd.ground) { const f = Math.exp(-4 * dt); bd.v.x *= f; bd.v.z *= f; }
+      if (p.y < lowest - 80) { bd.v.set(0, 0, 0); bd.g = false; }
+      e.base.copy(p); e.o.pos = [p.x, p.y, p.z];
+      refreshBoxes(e);
+      // bumping into things (for onCollide / onCollisionEnter)
+      if (!host || !(wantCollide.size)) continue;
+      const now = new Set();
+      for (const o of ents) {
+        if (o === e || o.off || !o.g.visible || o.done) continue;
+        const A = e.bounds, B = o.bounds;
+        if (Math.abs(A.c.x - B.c.x) > A.h.x + B.h.x + 0.05 || Math.abs(A.c.y - B.c.y) > A.h.y + B.h.y + 0.05 || Math.abs(A.c.z - B.c.z) > A.h.z + B.h.z + 0.05) continue;
+        now.add(o.o.id);
+        if (!bd.hits.has(o.o.id)) { if (wantCollide.has(e.o.id)) host.event("collide", e.o.id, o.o.id); if (wantCollide.has(o.o.id)) host.event("collide", o.o.id, e.o.id); }
+      }
+      bd.hits = now;
+    }
+  }
+  // ---- 🖥️ GUI made by scripts (ui.text, ui.button, ui.panel, ui.image, ui.slider, ui.bar in scripts.js)
+  const uiLayer = document.createElement("div");
+  uiLayer.className = "sui-layer";
+  const uiEls = new Map(); // id -> {el, p (its settings), kind}
+  const ANCH = { center: [-50, -50], topleft: [0, 0], top: [-50, 0], topright: [-100, 0], left: [0, -50], right: [-100, -50], bottomleft: [0, -100], bottom: [-50, -100], bottomright: [-100, -100] };
+  const hexOk = (v) => /^#[0-9a-f]{6}$/i.test(v || "");
+  function uiPicture(v) { // an imported picture (its name in My imports) or an emoji / a few letters
+    const files = game.files || {};
+    const id = files[v] ? v : Object.keys(files).find((k) => files[k].name === v || files[k].name.replace(/\.[a-z0-9]+$/i, "") === v);
+    return id && /^(png|jpeg)$/.test(files[id].type) ? { url: fileUrl(id) } : { text: filterText(v, 8) };
+  }
+  function uiDraw(u) {
+    const p = u.p, el = u.el, an = ANCH[p.anchor] || ANCH.center;
+    el.style.left = (p.x ?? 50) + "%"; el.style.top = (p.y ?? 50) + "%";
+    el.style.transform = "translate(" + an[0] + "%," + an[1] + "%)" + (p.rotation ? " rotate(" + p.rotation + "deg)" : "") + (p.scale != null && p.scale !== 1 ? " scale(" + p.scale + ")" : "");
+    el.style.width = p.w ? p.w + "%" : ""; el.style.height = p.h ? p.h + "%" : "";
+    el.style.display = p.visible === false ? "none" : "";
+    el.style.opacity = p.alpha != null ? String(p.alpha) : "";
+    el.style.fontSize = (p.size || (u.kind === "button" ? 18 : 20)) + "px";
+    el.style.color = hexOk(p.color) ? p.color : "";
+    el.style.borderRadius = p.round != null ? p.round + "px" : "";
+    el.style.fontWeight = p.bold ? "800" : "";
+    el.style.textAlign = p.align || "";
+    el.style.border = hexOk(p.border) ? "2px solid " + p.border : "";
+    const bg = hexOk(p.bg) ? p.bg : "";
+    if (u.kind === "bar") {
+      const lo = p.min ?? 0, hi = p.max ?? 100, f = hi > lo ? Math.max(0, Math.min(1, ((p.value ?? 0) - lo) / (hi - lo))) : 0;
+      el.style.background = bg || "#2b2f36";
+      u.fill.style.width = f * 100 + "%"; u.fill.style.background = hexOk(p.color) ? p.color : "#1fae45";
+      u.label.textContent = filterText(p.text || "", 60);
+      el.style.color = "";
+    } else if (u.kind === "slider") {
+      el.style.background = bg;
+      u.input.min = String(p.min ?? 0); u.input.max = String(p.max ?? 100); u.input.step = String(p.step ?? 1);
+      if (document.activeElement !== u.input) u.input.value = String(p.value ?? 0);
+      u.label.textContent = filterText(p.text || "", 60);
+      u.input.style.accentColor = hexOk(p.color) ? p.color : "";
+    } else if (u.kind === "image") {
+      el.style.background = bg;
+      const pic = uiPicture(p.image || "");
+      if (pic.url) { if (!u.img || u.img.tagName !== "IMG") { el.innerHTML = ""; u.img = document.createElement("img"); u.img.alt = ""; u.img.draggable = false; el.appendChild(u.img); } if (u.img.getAttribute("src") !== pic.url) u.img.src = pic.url; }
+      else { if (!u.img || u.img.tagName !== "SPAN") { el.innerHTML = ""; u.img = document.createElement("span"); el.appendChild(u.img); } u.img.textContent = pic.text; }
+    } else {
+      el.style.background = bg || (u.kind === "panel" ? "rgba(29,42,82,.9)" : "");
+      const t = filterText(p.text || "", 200);
+      if (u.kind === "panel") { if (u.title.textContent !== t) u.title.textContent = t; u.title.style.display = t ? "" : "none"; }
+      else if (el.textContent !== t) el.textContent = t;
+    }
+  }
+  function uiCmd(op, id, p) {
+    if (typeof id !== "string" || !/^u\d{1,6}$/.test(id)) return;
+    if (op === "del") { const u = uiEls.get(id); if (u) { u.el.remove(); uiEls.delete(id); } return; }
+    if (!p || typeof p !== "object") return;
+    let u = uiEls.get(id);
+    if (op === "make" && !u) {
+      if (uiEls.size >= 300) return;
+      const kind = ["text", "button", "panel", "image", "slider", "bar"].includes(p.kind) ? p.kind : "text";
+      const el = document.createElement(kind === "button" ? "button" : "div");
+      el.className = "sui sui-" + kind;
+      u = { el, kind, p: {} };
+      if (kind === "button") { el.type = "button"; el.addEventListener("click", (ev) => { ev.stopPropagation(); if (host) host.event("uiclick", id); canvas.focus(); }); }
+      if (kind === "panel") { u.title = document.createElement("div"); u.title.className = "sui-title"; el.appendChild(u.title); }
+      if (kind === "bar") { u.fill = document.createElement("div"); u.fill.className = "sui-fill"; u.label = document.createElement("span"); el.append(u.fill, u.label); }
+      if (kind === "slider") {
+        u.label = document.createElement("span"); u.input = document.createElement("input"); u.input.type = "range";
+        u.input.addEventListener("input", () => { const v = Number(u.input.value); u.p.value = v; if (host) host.event("uichange", id, v); });
+        u.input.addEventListener("change", () => canvas.focus());
+        el.append(u.label, u.input);
+      }
+      uiEls.set(id, u);
+    }
+    if (!u) return;
+    for (const key of Object.keys(p)) if (key !== "kind") u.p[key] = p[key];
+    if ("parent" in p || op === "make") { const par = u.p.parent && uiEls.get(u.p.parent); (par && par.kind === "panel" ? par.el : uiLayer).appendChild(u.el); }
+    uiDraw(u);
   }
 
   // ---------------------------------------------------------------- 🎒 WEAPONS (weapons.js): what the player starts holding
@@ -1249,7 +1449,8 @@ export function startPlay(world, game, opts) {
     canvas.removeEventListener("wheel", onWheel);
     scene.remove(player);
     if (touchUI) touchUI.remove();
-    guiLayer.remove();
+    guiLayer.remove(); uiLayer.remove();
+    camera.fov = baseFov; camera.updateProjectionMatrix();
     while (world.root.children.length) world.root.remove(world.root.children[0]);
     $("hud").classList.add("hidden"); $("hud").classList.remove("cam-view"); $("hudMsg").classList.remove("show"); $("bubbles").innerHTML = "";
     $("hud").querySelectorAll(".cam-overlay, .end-box").forEach((x) => x.remove());
@@ -1259,12 +1460,13 @@ export function startPlay(world, game, opts) {
     opts.onStop(again === true);
   }
   drawGui();
+  $("hud").appendChild(uiLayer);
   // Playing a published game: everyone else playing it right now is here too (their own copy of the game).
   const myLook = loadAvatar();
   const others = opts.live ? startOthers(scene, opts.live, () => ({ p: pos, r: facing, air: !grounded, look: myLook, c: held && !driving ? held.def.id : "" }), (t) => showMsg(t, 3), opts.server,
     { held: (id) => { const d = defFor(id); return d ? heldModel(d, builtModel) : null; }, kind: (id) => { const d = defFor(id); return d ? d.kind : ""; }, attack: othersAttack, flung: flungBy }) : null;
   if (others) $("hud").querySelector(".hud-top").insertAdjacentHTML("afterbegin", '<span class="hud-chip" id="hudPeople" title="Players here">👥 1</span>');
-  return { update, stop, pos, vel, isOn, get code() { return others ? others.code : ""; }, get health() { return sc.health; }, get lost() { return lost; }, get viewCam() { return viewCam ? viewCam.o.name : ""; }, get host() { return host; }, get coins() { return coins; }, get won() { return won; }, get driving() { return driving ? driving.o.name : ""; }, get checkpoint() { return checkpoint; } }; // (pos / vel etc. for testing)
+  return { update, stop, pos, vel, isOn, setInput(on) { inputOff = !on; if (inputOff) { keys.clear(); drag = null; press = null; } }, get uiCount() { return uiEls.size; }, get code() { return others ? others.code : ""; }, get health() { return sc.health; }, get lost() { return lost; }, get viewCam() { return viewCam ? viewCam.o.name : ""; }, get host() { return host; }, get coins() { return coins; }, get won() { return won; }, get driving() { return driving ? driving.o.name : ""; }, get checkpoint() { return checkpoint; } }; // (pos / vel etc. for testing)
 }
 
 // Touch screens: a joystick (left) that presses W A S D for you, and JUMP / CAR buttons (right).

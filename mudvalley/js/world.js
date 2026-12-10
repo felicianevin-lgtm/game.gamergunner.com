@@ -346,6 +346,14 @@ function forestDensity(x, z) {
   if (b[0] > 0) d = d * (1 - b[0]) + b[0] * (b[2] * 0.85 + b[4] * (hAt(x, z) < 125 ? 0.5 : 0) + b[3] * 0.12);
   return d * (1 - Math.min(1, desertAt(x, z) * 1.6));
 }
+// 🌲 every tree, in a grid, so a plane crash can send the ones close by flying (crash.js)
+const TREE_CELL = 24, TREE_GRID = new Map(), tkey = (i, j) => i * 100003 + j;
+export function addTree(t) { const k = tkey(Math.floor(t.x / TREE_CELL), Math.floor(t.z / TREE_CELL)); if (!TREE_GRID.has(k)) TREE_GRID.set(k, []); TREE_GRID.get(k).push(t); }
+export function treesNear(x, z, r, out = []) {
+  out.length = 0; const i0 = Math.floor((x - r) / TREE_CELL), i1 = Math.floor((x + r) / TREE_CELL), j0 = Math.floor((z - r) / TREE_CELL), j1 = Math.floor((z + r) / TREE_CELL);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (const t of TREE_GRID.get(tkey(i, j)) || []) if ((t.x - x) ** 2 + (t.z - z) ** 2 < r * r) out.push(t);
+  return out;
+}
 // tree shapes with shading baked in (darker inside + at the bottom, lighter tips)
 function shade(g, f) {
   g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, c = new Float32Array(p.count * 3);
@@ -381,8 +389,8 @@ function forests(scene) {
     if (r < dens * 0.4) {
       if (inFlat(x, z) || nearPath(x, z, 6)) continue;
       const s = 0.8 + rnd() * 0.7, h = hAt(x, z);
-      (h > 20 || rnd() < 0.6 ? pines : rounds).push({ x, z, s, y: h, c: rnd() });
-      addCircle(x, z, 0.5 * s, h + 7);
+      const t = { x, z, s, y: h, c: rnd(), refs: [] }; (h > 20 || rnd() < 0.6 ? pines : rounds).push(t);
+      t.col = addCircle(x, z, 0.5 * s, h + 7); addTree(t);
     } else if (r > 0.45 && r < 0.45 + Math.min(0.05, dens * 0.06) && !desertAt(x, z)) { // a bush near the woods
       if (inFlat(x, z) || nearPath(x, z, 4)) continue;
       bushes.push({ x: x + (rnd() - 0.5) * 2, z: z + (rnd() - 0.5) * 2, s: 0.6 + rnd() * 0.7, y: hAt(x, z), c: rnd() });
@@ -405,7 +413,7 @@ function forests(scene) {
     for (let r = 0; r < NR * NR; r++) {
       const list = all.filter((t) => reg(t) === r); if (!list.length) continue;
       const m = new THREE.InstancedMesh(geo, mat, list.length);
-      list.forEach((t, i) => { M.compose(v.set(t.x, t.y + y * t.s, t.z), q.setFromAxisAngle(up, t.c * 6.28), sc.set(t.s, t.s * ys, t.s)); m.setMatrixAt(i, M); m.setColorAt(i, col.set(color).offsetHSL(cv ? (t.c - 0.5) * 0.04 : 0, 0, cv ? (t.c - 0.5) * 0.12 : 0)); });
+      list.forEach((t, i) => { if (t.refs) t.refs.push([m, i]); M.compose(v.set(t.x, t.y + y * t.s, t.z), q.setFromAxisAngle(up, t.c * 6.28), sc.set(t.s, t.s * ys, t.s)); m.setMatrixAt(i, M); m.setColorAt(i, col.set(color).offsetHSL(cv ? (t.c - 0.5) * 0.04 : 0, 0, cv ? (t.c - 0.5) * 0.12 : 0)); });
       m.computeBoundingSphere(); m.castShadow = shadow; m.receiveShadow = true; scene.add(m);
     }
   };

@@ -23,6 +23,7 @@ import { GUI_KINDS, GUI_SPOTS, BUTTON_ACTIONS, GUI_SIZES, NEEDS_TARGET, MAX_GUI,
 import { ACCEPT, importFile, listFiles, deleteFile, useFiles, noteFile, loadPictures, fileUrl, startSize, animationNames, updateMixers, clearMixers, isModel } from "./files.js";
 import { openScript, closeScript, scriptOpen, starterCode, flushScript } from "./script-editor.js";
 import { startScripts, MAP_TOOL_CODE } from "./scripts.js";
+import { initDock, log as conLog, clearConsole, playStarted, refreshProject, setTab as dockTab } from "./dock.js";
 import { api, account, RELAY } from "./net.js";
 import { connectStudio, shareStudio, inviteTo, removeFrom, stopSharing, myStudios, SHARE_ERR as STUDIO_ERR } from "./collab.js";
 import { GAITS, IDLES, WHEN, motionOf, sanitizeMotion, animateThing, animateRig, limbCount, LIMBS } from "./motion.js";
@@ -136,6 +137,7 @@ function changed(skipTree) {
   saveTimer = setTimeout(saveNow, 1200);
   if (!skipTree) drawTree();
   drawToolsBtn();
+  refreshProject();
   if (collab) collabPush();
 }
 function saveNow(force) {
@@ -209,9 +211,31 @@ function updateButtons() {
 }
 
 // Move / rotate / scale with the gizmo.
-let dragStartSize = null, manyStart = null;
+let dragStartSize = null, manyStart = null, kidsStart = null;
+const _m4 = new THREE.Matrix4(), _q4 = new THREE.Quaternion(), _s4 = new THREE.Vector3();
+// the children of what's being dragged: where they are compared to it, so they come along (not when sizing)
+function kidsSnapshot(ids) {
+  const list = [];
+  for (const id of ids) {
+    const g = groups.get(id); if (!g) continue;
+    g.updateMatrixWorld(); const inv = g.matrixWorld.clone().invert();
+    for (const k of descOf(id)) { if (ids.includes(k)) continue; const kg = groups.get(k); if (!kg) continue; kg.updateMatrixWorld(); list.push({ id: k, g, rel: inv.clone().multiply(kg.matrixWorld) }); }
+  }
+  return list;
+}
+function carryKids() {
+  if (!kidsStart || tool === "scale") return;
+  for (const s of kidsStart) {
+    const o = obj(s.id), kg = groups.get(s.id); if (!o || !kg) continue;
+    s.g.updateMatrixWorld(); _m4.multiplyMatrices(s.g.matrixWorld, s.rel).decompose(kg.position, _q4, _s4);
+    kg.quaternion.copy(_q4); _e.setFromQuaternion(_q4);
+    o.pos = [r2(kg.position.x), r2(kg.position.y), r2(kg.position.z)];
+    o.rot = [r2(_e.x / D2R), r2(_e.y / D2R), r2(_e.z / D2R)];
+  }
+}
 transform.addEventListener("mouseDown", () => {
   pushUndo(); const o = obj(selected); dragStartSize = o ? o.size.slice() : null;
+  kidsStart = kidsSnapshot(selIds());
   manyStart = many() ? { p: pivot.position.clone(), list: selIds().map((id) => { const g = groups.get(id); return { id, p: g.position.clone(), q: g.quaternion.clone(), size: obj(id).size.slice() }; }) } : null;
 });
 const _dq = new THREE.Quaternion(), _off = new THREE.Vector3(), _e = new THREE.Euler();
@@ -228,6 +252,7 @@ transform.addEventListener("objectChange", () => {
       o.rot = [r2(_e.x / D2R), r2(_e.y / D2R), r2(_e.z / D2R)];
       if (tool === "scale") g.scale.set(Math.abs(pivot.scale.x), Math.abs(pivot.scale.y), Math.abs(pivot.scale.z)); // (the real sizes are set when you let go)
     }
+    carryKids();
     return;
   }
   const o = obj(selected), g = groups.get(selected);
@@ -235,9 +260,11 @@ transform.addEventListener("objectChange", () => {
   o.pos = [r2(g.position.x), r2(g.position.y), r2(g.position.z)];
   o.rot = [r2(g.rotation.x / D2R), r2(g.rotation.y / D2R), r2(g.rotation.z / D2R)];
   if (tool === "scale" && dragStartSize) o.size = [0, 1, 2].map((i) => r2(Math.max(0.1, dragStartSize[i] * Math.abs(g.scale.getComponent(i)))));
+  carryKids();
   drawProps(true);
 });
 transform.addEventListener("mouseUp", () => {
+  kidsStart = null;
   if (manyStart) {
     if (tool === "scale") for (const s of manyStart.list) { const o = obj(s.id); if (!o) continue; o.size = [0, 1, 2].map((i) => r2(Math.max(0.1, s.size[i] * Math.abs(pivot.scale.getComponent(i))))); rebuild(o); }
     manyStart = null; attachGizmo(); changed(); drawProps(); return;
@@ -330,6 +357,20 @@ function addAsset(type, at, extra) {
   changed();
   return o;
 }
+// 🌳 HIERARCHY: o.parent = the id of the thing it's inside (positions stay in the world; children move, turn and get
+// copied / deleted with their parent, like Unity). The Hierarchy panel drags things onto each other to parent them.
+function kidsOfObj(id) { return game.objects.filter((o) => o.parent === id); }
+function descOf(id) { const out = [], seen = new Set([id]); for (let i = 0, q = [id]; i < q.length; i++) for (const k of kidsOfObj(q[i])) if (!seen.has(k.id)) { seen.add(k.id); out.push(k.id); q.push(k.id); } return out; }
+function withKids(ids) { const all = new Set(ids); for (const id of ids) for (const k of descOf(id)) all.add(k); return [...all]; }
+function isAncestorObj(a, b) { let p = obj(b), n = 0; while (p && p.parent && n++ < 2000) { if (p.parent === a) return true; p = obj(p.parent); } return false; }
+function setParent(id, parentId, quiet) {
+  const o = obj(id); if (!o) return false;
+  if (parentId && (parentId === id || isAncestorObj(id, parentId) || !obj(parentId))) { toast("A thing can't go inside itself (or inside its own child)."); return false; }
+  if ((o.parent || "") === (parentId || "")) return false;
+  if (!quiet) pushUndo();
+  if (parentId) o.parent = parentId; else delete o.parent;
+  return true;
+}
 function uniqueName(base) {
   const names = new Set(game.objects.map((o) => o.name));
   if (!names.has(base)) return base;
@@ -353,15 +394,11 @@ function duplicate() {
   }
   const o = obj(selected);
   if (!o) return;
+  const kids = descOf(o.id); if (!roomFor(1 + kids.length)) return;
   pushUndo();
-  const c = JSON.parse(JSON.stringify(o));
-  c.id = uid();
-  c.name = uniqueName(o.name.replace(/ \d+$/, ""));
-  c.pos = [r2(o.pos[0] + Math.max(1, Math.min(o.size[0], 8))), o.pos[1], o.pos[2]];
-  game.objects.push(c);
-  copyScripts(o.id, c.id);
-  rebuild(c);
-  select(c.id);
+  const dx = Math.max(1, Math.min(o.size[0], 8));
+  const made = copyObjects([o, ...kids.map(obj)], new THREE.Vector3(dx, 0, 0)); // (its children come too)
+  select(made[0]);
   changed();
 }
 function remove() {
@@ -377,10 +414,11 @@ function remove() {
   const o = obj(selected);
   if (!o) return;
   pushUndo();
-  game.objects = game.objects.filter((x) => x.id !== o.id);
-  dropScripts(new Set([o.id]));
+  const gone = new Set([o.id, ...descOf(o.id)]); // (its children go too)
+  game.objects = game.objects.filter((x) => !gone.has(x.id));
+  dropScripts(gone);
   transform.detach();
-  const g = groups.get(o.id); if (g) { world.root.remove(g); disposeGroup(g); groups.delete(o.id); }
+  for (const id of gone) { const g = groups.get(id); if (g) { world.root.remove(g); disposeGroup(g); groups.delete(id); } }
   select(null);
   changed();
 }
@@ -397,6 +435,7 @@ function copyObjects(list, off, scripts, files) {
     if (typeof off === "function") off(c, o); else c.pos = [r2(o.pos[0] + off.x), r2(o.pos[1] + off.y), r2(o.pos[2] + off.z)];
     game.objects.push(c); made.push(c.id);
   }
+  for (const id of made) { const c = obj(id); if (c.parent) { if (ids.has(c.parent)) c.parent = ids.get(c.parent); else if (!obj(c.parent) || ids.has(c.id)) delete c.parent; } }
   for (const sc of scripts || game.scripts.filter((x) => ids.has(x.on))) if (ids.has(sc.on) && game.scripts.length < MAX_SCRIPTS) game.scripts.push({ ...sc, id: uid(), on: ids.get(sc.on) });
   for (const [fid, f] of Object.entries(files || {})) if (!game.files[fid]) game.files[fid] = f;
   for (const id of made) rebuild(obj(id));
@@ -417,7 +456,7 @@ function dupNextTo(dir) {
   changed();
 }
 function copySel() {
-  const ids = selIds(); if (!ids.length) return;
+  const ids = withKids(selIds()); if (!ids.length) return;
   const set = new Set(ids), list = ids.map((id) => JSON.parse(JSON.stringify(obj(id))));
   const files = {}; for (const o of list) for (const f of [o.file, o.tex && o.tex.startsWith("f:") ? o.tex.slice(2) : ""]) if (f && game.files[f]) files[f] = game.files[f];
   const clip = { objects: list, scripts: game.scripts.filter((x) => set.has(x.on)), files };
@@ -459,7 +498,7 @@ function spreadCopies(n, radius, sizes) {
   selectMany(selIds().concat(ids)); changed();
 }
 function removeMany() {
-  const ids = new Set(selIds()); if (!ids.size) return;
+  const ids = new Set(withKids(selIds())); if (!ids.size) return;
   pushUndo();
   game.objects = game.objects.filter((x) => !ids.has(x.id));
   dropScripts(ids);
@@ -620,17 +659,27 @@ function thingMenu(id, x, y) {
   if (!g && !o) return;
   const items = [
     { icon: "📜", label: "Add Script", fn: () => addScript(id) },
-    { icon: "✏️", label: "Rename", fn: () => { select(id); const n = $(g ? "gName" : "pObjName"); if (n) { n.focus(); n.select(); } } },
+    { icon: "✏️", label: "Rename (F2)", fn: () => { select(id); renameInTree(id); } },
     { icon: "⧉", label: "Duplicate", fn: () => { select(id); duplicate(); } },
     { icon: "📋", label: "Copy (Ctrl+C)", fn: () => { select(id); copySel(); } },
   ];
   if (o) items.push({ icon: "🌲", label: "Spread copies around…", fn: () => { select(id); const n = prompt("How many copies? (they're scattered around it, each turned a different way)", "12"); if (n) spreadCopies(clamp(n, 1, 200, 12), Math.max(20, Math.max(o.size[0], o.size[2]) * 6), true); } });
   if (o) items.push({ icon: "🎯", label: "Zoom to it", fn: () => { select(id); focusSelected(); } }, { icon: "🎬", label: "Animation…", fn: () => { select(id); openAnimator(o); } }, { icon: "🎞️", label: "Add animation…", fn: () => { select(id); makeAnim(o, null); } },
     { icon: "🌍", label: "Share to the Toolbox…", fn: () => { select(id); openShare(o); } });
+  if (o) items.push({ icon: "🌳", label: "Create empty child here", fn: () => { select(id); addChildOf(o); } });
+  if (o && o.parent) items.push({ icon: "⤴️", label: "Take it out of " + ((obj(o.parent) || {}).name || "its parent"), fn: () => { if (setParent(id, "")) { changed(); drawProps(); } } });
   if (o && o.type === "mesh") items.push({ icon: "🦴", label: "Bones…", fn: () => { select(id); makeAnim(o, null, null, null, true); } }, { icon: "💥", label: "Break apart", fn: () => breakApart(o) });
   if (g) items.push({ icon: g.visible ? "🙈" : "👁️", label: g.visible ? "Hide at start" : "Show at start", fn: () => { pushUndo(); g.visible = !g.visible; changed(); drawGui(); drawProps(); } });
   items.push("-", { icon: "🗑️", label: "Delete", danger: true, fn: () => { select(id); remove(); } });
   showMenu(x, y, items);
+}
+// a small invisible part inside this thing (like Unity's Create Empty): good to group things or hold a script
+function addChildOf(o) {
+  if (!roomFor(1)) return;
+  pushUndo();
+  const c = newObj("block"); c.name = uniqueName("Empty"); c.pos = o.pos.slice(); c.size = [1, 1, 1]; c.visible = false; c.solid = false; c.parent = o.id;
+  const clean = sanitize({ objects: [c] }).objects[0]; if (!clean) return; clean.parent = o.id;
+  game.objects.push(clean); rebuild(clean); folded.delete(o.id); select(clean.id); changed();
 }
 function scriptMenu(id, x, y) {
   const sc = game.scripts.find((s2) => s2.id === id);
@@ -886,16 +935,82 @@ view.addEventListener("drop", (e) => {
 });
 
 // ---------------------------------------------------------------- Explorer
+let treeQuery = "";
+const folded = new Set();
+$("treeSearch").oninput = () => { treeQuery = $("treeSearch").value.trim().toLowerCase(); drawTree(); };
+$("treeSearch").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") { $("treeSearch").value = ""; treeQuery = ""; drawTree(); } });
+// Rename right in the Hierarchy (F2, double-click the name, or right-click > Rename)
+function renameInTree(id) {
+  const r = $("tree").querySelector('.tree-row[data-id="' + id + '"] .tn'), o = obj(id) || guiItem(id); if (!r || !o) return;
+  const inp = document.createElement("input");
+  inp.className = "tree-rename"; inp.value = o.name; inp.maxLength = 40; inp.spellcheck = false;
+  r.replaceWith(inp); inp.focus(); inp.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return; done = true;
+    const v = inp.value.trim().slice(0, 40);
+    if (ok && v && v !== o.name) { pushUndo(); o.name = v; changed(); drawProps(); } else drawTree();
+  };
+  inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); });
+  inp.addEventListener("blur", () => finish(true));
+  inp.addEventListener("click", (e) => e.stopPropagation());
+}
+// Drag things in the Hierarchy: onto the middle of another thing = put it inside (a child); onto its top / bottom edge =
+// put it just above / below it (same parent); onto Workspace = take it out of everything.
+let treeDrag = null;
+function wireTreeDrag() {
+  const tree = $("tree");
+  const clear = () => tree.querySelectorAll(".drop-in, .drop-above, .drop-below").forEach((x) => x.classList.remove("drop-in", "drop-above", "drop-below"));
+  tree.querySelectorAll(".obj-row[draggable]").forEach((r) => {
+    r.ondragstart = (e) => { const id = r.dataset.id; treeDrag = selIds().includes(id) ? selIds() : [id]; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", id); } catch {} r.classList.add("dragging"); };
+    r.ondragend = () => { treeDrag = null; clear(); r.classList.remove("dragging"); };
+  });
+  const where = (r, e) => { if (r.dataset.drop === "root") return "root"; const b = r.getBoundingClientRect(), f = (e.clientY - b.top) / b.height; return f < 0.25 ? "above" : f > 0.75 ? "below" : "in"; };
+  tree.querySelectorAll('.obj-row[data-id], [data-drop="root"]').forEach((r) => {
+    r.ondragover = (e) => {
+      if (!treeDrag) return;
+      const id = r.dataset.id; if (id && (treeDrag.includes(id) || treeDrag.some((d) => isAncestorObj(d, id)))) return;
+      e.preventDefault(); clear(); const w = where(r, e); r.classList.add(w === "root" || w === "in" ? "drop-in" : "drop-" + w);
+    };
+    r.ondragleave = () => r.classList.remove("drop-in", "drop-above", "drop-below");
+    r.ondrop = (e) => {
+      e.preventDefault(); clear(); if (!treeDrag) return;
+      const w = where(r, e), target = obj(r.dataset.id), moving = treeDrag.slice(); treeDrag = null;
+      pushUndo();
+      const newParent = w === "root" ? "" : w === "in" ? target.id : target.parent || "";
+      let ok = 0; for (const id of moving) if (setParent(id, newParent, true) || w === "above" || w === "below") ok++;
+      if (target && (w === "above" || w === "below")) { // (reorder: the list order is the Hierarchy order)
+        const list = moving.map(obj).filter(Boolean); game.objects = game.objects.filter((o) => !list.includes(o));
+        const at = game.objects.indexOf(target) + (w === "below" ? 1 : 0); game.objects.splice(at, 0, ...list);
+      }
+      if (w === "in") folded.delete(target.id);
+      if (ok) { changed(); drawProps(); toast(w === "in" ? "🌳 Now inside " + target.name + ": it moves with it." : w === "root" ? "Taken out: it's on its own now." : "Moved.", 2); }
+    };
+  });
+}
 function drawTree() {
   if (!game) return;
   $("objCount").textContent = game.objects.length + " thing" + (game.objects.length === 1 ? "" : "s");
   const scRows = (id, depth) => scriptsOf(id).map((sc) => '<div class="tree-row child script-row d' + depth + (sc.id === selScript ? " on" : "") + '" data-script="' + sc.id + '"><span class="ti">📜</span><span class="tn">' + esc(sc.name) + "</span></div>").join("");
-  let html = '<div class="tree-row tree-root' + (selected ? "" : " on") + '" data-id=""><span class="ti">🌐</span><span class="tn">Workspace</span></div>';
-  for (const o of game.objects) {
-    const a = BY_TYPE[o.type], b = o.b && o.b.k !== "none" ? BEHAVIORS[o.b.k].label.split(" ")[0] : "";
-    html += '<div class="tree-row child' + (o.id === selected || extra.has(o.id) ? " on" : "") + '" data-id="' + o.id + '"><span class="ti">' + a.icon + '</span><span class="tn">' + esc(o.name) + "</span>" +
-      (b ? '<span class="tb2">' + esc(b) + "</span>" : "") + "</div>" + scRows(o.id, 2);
-  }
+  let html = '<div class="tree-row tree-root' + (selected ? "" : " on") + '" data-id="" data-drop="root"><span class="ti">🌐</span><span class="tn">Workspace</span></div>';
+  // the things, nested inside their parents (▸ folds them; drag one onto another to put it inside; search filters)
+  const q = treeQuery, kidsMap = new Map(), ids = new Set(game.objects.map((o) => o.id));
+  for (const o of game.objects) { const p = o.parent && ids.has(o.parent) ? o.parent : ""; if (!kidsMap.has(p)) kidsMap.set(p, []); kidsMap.get(p).push(o); }
+  const selSet = new Set(selIds()), openFor = new Set(); // (what's selected: its parents unfold)
+  for (const id of selSet) { let p = obj(id); while (p && p.parent && !openFor.has(p.parent)) { openFor.add(p.parent); p = obj(p.parent); } }
+  const objRow = (o, depth) => {
+    const a = BY_TYPE[o.type], b = o.b && o.b.k !== "none" ? BEHAVIORS[o.b.k].label.split(" ")[0] : "", kids = kidsMap.get(o.id) || [];
+    const shut = folded.has(o.id) && !openFor.has(o.id) && !q;
+    let h = '<div class="tree-row child obj-row' + (selSet.has(o.id) ? " on" : "") + (o.visible === false ? " faded" : "") + '" data-id="' + o.id + '" draggable="true" style="--depth:' + depth + '">' +
+      (kids.length ? '<button type="button" class="tree-fold" data-fold="' + o.id + '" aria-label="' + (shut ? "Unfold" : "Fold") + '">' + (shut ? "▸" : "▾") + "</button>" : '<span class="tree-fold-sp"></span>') +
+      '<span class="ti">' + a.icon + '</span><span class="tn">' + esc(o.name) + "</span>" + (o.tag ? '<span class="tb2 tag">' + esc(o.tag) + "</span>" : "") +
+      (b ? '<span class="tb2">' + esc(b) + "</span>" : "") + "</div>" + scRows(o.id, 2).replace(/class="tree-row child script-row d2/g, 'style="--depth:' + (depth + 1) + '" class="tree-row child script-row dn');
+    if (!shut) for (const k of kids) h += objRow(k, depth + 1);
+    return h;
+  };
+  if (q) { // (searching: a flat list of what matches)
+    for (const o of game.objects) if (o.name.toLowerCase().includes(q) || (o.tag || "").toLowerCase().includes(q) || o.type.includes(q)) html += '<div class="tree-row child obj-row' + (selSet.has(o.id) ? " on" : "") + '" data-id="' + o.id + '" style="--depth:1"><span class="tree-fold-sp"></span><span class="ti">' + BY_TYPE[o.type].icon + '</span><span class="tn">' + esc(o.name) + "</span>" + (o.tag ? '<span class="tb2 tag">' + esc(o.tag) + "</span>" : "") + "</div>";
+  } else for (const o of kidsMap.get("") || []) html += objRow(o, 1);
   html += '<div class="tree-row tree-root gui-root" data-root="gui"><span class="ti">🖥️</span><span class="tn">ScreenGui</span></div>';
   const guiRow = (g, depth) => { const off = hiddenHere(g);
     return '<div class="tree-row child d' + depth + (g.id === selected ? " on" : "") + (g.visible ? "" : " faded") + '" data-id="' + g.id + '"><span class="ti">' + GUI_KINDS[g.kind].icon + '</span><span class="tn">' + esc(g.name) + "</span>" +
@@ -908,9 +1023,11 @@ function drawTree() {
   if (!(game.gui || []).length) html += '<div class="tree-row child tree-empty">Add GUI from ＋ Add</div>';
   html += '<div class="tree-row tree-root" data-root="scripts"><span class="ti">📜</span><span class="tn">Game Scripts</span><button type="button" class="tree-add" id="addGameScript" title="Add a script for the whole game">＋</button></div>' + scRows("", 1);
   $("tree").innerHTML = html;
+  $("tree").querySelectorAll("[data-fold]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); const id = b.dataset.fold; if (folded.has(id)) folded.delete(id); else folded.add(id); drawTree(); }));
+  wireTreeDrag();
   $("tree").querySelectorAll(".tree-row[data-id]").forEach((r) => {
-    r.onclick = (e) => { if ((e.shiftKey || e.ctrlKey || e.metaKey) && r.dataset.id) toggleSel(r.dataset.id); else select(r.dataset.id || null); };
-    r.ondblclick = () => { if (r.dataset.id) { select(r.dataset.id); focusSelected(); } };
+    r.onclick = (e) => { if (e.target.closest(".tree-rename")) return; if ((e.shiftKey || e.ctrlKey || e.metaKey) && r.dataset.id) toggleSel(r.dataset.id); else select(r.dataset.id || null); };
+    r.ondblclick = (e) => { if (!r.dataset.id) return; if (e.target.classList.contains("tn")) { renameInTree(r.dataset.id); return; } select(r.dataset.id); focusSelected(); };
     r.oncontextmenu = (e) => { e.preventDefault(); if (r.dataset.id) { select(r.dataset.id); thingMenu(r.dataset.id, e.clientX, e.clientY); } else showMenu(e.clientX, e.clientY, [{ icon: "📜", label: "Add Game Script", fn: () => addScript("") }]); };
   });
   $("tree").querySelectorAll(".tree-row[data-script]").forEach((r) => {
@@ -928,7 +1045,62 @@ function drawTree() {
 // ---------------------------------------------------------------- Properties
 function row(label, inner) { return '<div class="row"><label>' + label + "</label>" + inner + "</div>"; }
 function xyz(key, v, step) { return '<div class="xyz">' + [0, 1, 2].map((i) => '<input type="number" step="' + step + '" data-k="' + key + '" data-i="' + i + '" value="' + v[i] + '" aria-label="' + key + " " + "xyz"[i] + '">').join("") + "</div>"; }
+// INSPECTOR (Unity style): every part (Transform, Look, Behavior, Animation, Scripts...) is a component with a header
+// you can fold (remembered), and ＋ Add Component at the bottom adds scripts, ready-made script templates, behaviors and animations.
+const foldedComps = new Set((() => { try { return JSON.parse(localStorage.getItem("gv_folded_comps") || "[]"); } catch { return []; } })());
 function drawProps(numbersOnly) {
+  drawPropsInner(numbersOnly);
+  if (numbersOnly) return;
+  const box = $("props");
+  box.querySelectorAll(".group-title").forEach((t) => {
+    const name = t.textContent.trim(); if (!name || t.dataset.fold) return;
+    t.dataset.fold = name; t.classList.add("comp-head"); t.tabIndex = 0; t.setAttribute("role", "button");
+    const apply = () => { const shut = foldedComps.has(name); t.classList.toggle("shut", shut); t.setAttribute("aria-expanded", String(!shut)); for (let n = t.nextElementSibling; n && !n.classList.contains("group-title") && !n.classList.contains("add-comp"); n = n.nextElementSibling) n.classList.toggle("comp-hidden", shut); };
+    const flip = () => { if (foldedComps.has(name)) foldedComps.delete(name); else foldedComps.add(name); try { localStorage.setItem("gv_folded_comps", JSON.stringify([...foldedComps])); } catch {} apply(); };
+    t.onclick = flip; t.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+    apply();
+  });
+  const o = obj(selected);
+  if (o && !many()) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn add-comp"; b.textContent = "＋ Add Component";
+    b.onclick = (e) => { e.stopPropagation(); const r = b.getBoundingClientRect(); addComponentMenu(o, r.left, r.bottom + 4); };
+    box.appendChild(b);
+  }
+}
+// Script templates for Add Component + the 📁 Project window (code from EXAMPLES in scripts.js when it has one)
+const SCRIPT_TEMPLATES = [
+  { name: "Rotator", icon: "🔄", tip: "Spins it around forever", code: "// Rotator: spins this thing (degrees per second)\nconst speed = 90\n\nfunction update(dt) {\n  this.transform.rotate(0, speed * dt, 0)\n}\n" },
+  { name: "Bobber (tween)", icon: "🎈", tip: "Floats up and down with a smooth tween", code: "// Bobber: floats up and down forever (a tween that goes back and forth)\nfunction start() {\n  me.tween({ y: me.y + 2 }, 1, { ease: \"sineInOut\", loop: true, yoyo: true })\n}\n" },
+  { name: "Rigidbody", icon: "🪨", tip: "Falls with gravity and bounces; click it to throw it up", code: "// Rigidbody: it falls, lands and bounces\nme.useGravity = true\nme.bounciness = 0.5\n\nfunction onClick() {\n  me.addForce(random(-5, 5), 25, random(-5, 5))\n}\n\nfunction onCollide(other) {\n  print(me.name + \" bumped into \" + other.name)\n}\n" },
+  { name: "Keyframe animation", icon: "🎞️", tip: "Moves through keyframes from code", code: "// Keyframes: where it is at each time (seconds). Loops forever.\nfunction start() {\n  const x = me.x, y = me.y\n  me.animate([\n    { time: 0, x: x, y: y },\n    { time: 1, x: x + 6, y: y + 3, ease: \"easeOut\" },\n    { time: 2, x: x + 6, y: y, ease: \"bounceOut\", color: \"#ff3b30\" },\n    { time: 3, x: x, y: y, color: \"#2f7df6\" },\n  ], { loop: true })\n}\n" },
+  { name: "Touch to win", icon: "🏆", tip: "The player wins when they touch it", code: "function onTouch() {\n  win(\"You made it!\")\n}\n" },
+  { name: "WASD mover", icon: "⌨️", tip: "Moves it with the arrow keys / WASD", code: "// Moves this thing with the keys (input.axis is -1, 0 or 1)\nconst speed = 10\n\nfunction update(dt) {\n  this.transform.translate(input.axis(\"horizontal\") * speed * dt, 0, -input.axis(\"vertical\") * speed * dt)\n}\n" },
+  { name: "GUI: button + score", icon: "🖥️", for: "game", tip: "Makes a score label and a button from code", code: "// GUI from code: a score, a button that adds to it, and a little pop animation\nlet score = 0\nconst label = ui.text(\"Score: 0\", { x: 50, y: 8, size: 30, bold: true })\nconst btn = ui.button(\"+1 point\", { x: 50, y: 88, w: 18, h: 7 }, function () {\n  score++\n  label.text = \"Score: \" + score\n  label.scale = 1.4\n  label.tween({ scale: 1 }, 0.3, { ease: \"backOut\" })\n})\n" },
+  { name: "GUI: health bar", icon: "❤️", for: "game", tip: "A health bar that follows the player's health", code: "// A health bar made from code that shows the player's health\nconst bar = ui.healthBar({ x: 50, y: 5, w: 30, text: \"Health\" })\n\nfunction update() {\n  bar.value = player.health\n}\n" },
+];
+function addComponentMenu(o, x, y) {
+  const items = [
+    { icon: "📜", label: "New Script", fn: () => addScript(o.id) },
+    "-",
+    ...SCRIPT_TEMPLATES.filter((t) => t.for !== "game").map((t) => ({ icon: t.icon, label: "Script: " + t.name, fn: () => useTemplate(t, o.id) })),
+    "-",
+    { icon: "🎞️", label: "Keyframe Animation…", fn: () => makeAnim(o, null) },
+    { icon: "🎬", label: "Walk / idle Animation…", fn: () => openAnimator(o) },
+    "-",
+    ...Object.entries(BEHAVIORS).filter(([k]) => k !== "none" && k !== o.b.k).slice(0, 14).map(([k, v]) => ({ icon: "⚙️", label: "Behavior: " + v.label, fn: () => { const sel = $("pBeh"); if (sel) { sel.value = k; sel.dispatchEvent(new Event("change")); } } })),
+  ];
+  showMenu(x, y, items);
+}
+function useTemplate(t, onId) {
+  if (!game || game.scripts.length >= MAX_SCRIPTS) return;
+  const on = t.for === "game" ? "" : onId != null ? onId : selected && obj(selected) ? selected : "";
+  if (t.for !== "game" && !on) { toast("Select a thing first, then add “" + t.name + "” to it.", 3); return; }
+  pushUndo();
+  const sc = { id: uid(), name: t.name.replace(/[^\w ]/g, "").replace(/ +/g, " ").trim().slice(0, 40) || "Script", on, code: t.code };
+  game.scripts.push(sc); changed(); drawProps(); editScript(sc.id);
+}
+function drawPropsInner(numbersOnly) {
   const box = $("props");
   if (guiItem(selected)) { if (!numbersOnly) drawGuiProps(box, guiItem(selected)); return; }
   const o = obj(selected);
@@ -961,8 +1133,12 @@ function drawProps(numbersOnly) {
   const a = BY_TYPE[o.type];
   $("propsFor").textContent = o.name;
   const beh = BEHAVIORS[o.b.k] || BEHAVIORS.none;
-  let html = row("Name", '<input type="text" id="pObjName" maxlength="40" value="' + esc(o.name) + '">') +
-    '<div class="group-title">Place</div>' +
+  const tags = [...new Set(["Player", "Enemy", "Coin", "Ground", "Wall", "Pickup", ...game.objects.map((x) => x.tag).filter(Boolean)])];
+  let html = '<div class="insp-head"><input type="checkbox" id="pActive"' + (o.visible ? " checked" : "") + ' title="Active (shown when you Play)" aria-label="Active"><input type="text" id="pObjName" maxlength="40" value="' + esc(o.name) + '" aria-label="Name"></div>' +
+    row("Tag", '<input type="text" id="pTag" maxlength="30" list="tagList" value="' + esc(o.tag || "") + '" placeholder="Untagged" title="A word for a kind of thing: scripts find them with findWithTag(&quot;Enemy&quot;) / findAllWithTag(&quot;Coin&quot;)"><datalist id="tagList">' + tags.map((t) => '<option value="' + esc(t) + '">').join("") + "</datalist>") +
+    row("Parent", '<select id="pParent" title="The thing this is inside: it moves, turns and gets copied / deleted with it"><option value="">(none: in the Workspace)</option>' +
+      game.objects.filter((x) => x.id !== o.id && !isAncestorObj(o.id, x.id)).slice(0, 400).map((x) => '<option value="' + x.id + '"' + (x.id === o.parent ? " selected" : "") + ">" + esc(x.name) + "</option>").join("") + "</select>") +
+    '<div class="group-title">Transform</div>' +
     row("Position", xyz("pos", o.pos, SNAPS[snapIndex] || 0.1)) + row("Rotation", xyz("rot", o.rot, 15)) + row("Size", xyz("size", o.size, 0.5)) +
     '<div class="group-title">Look</div>' +
     row("Color", '<input type="color" id="pColor" value="' + o.color + '">') +
@@ -1031,12 +1207,16 @@ function drawProps(numbersOnly) {
 
   const edit = (fn, look) => { pushUndo(); fn(); if (look) rebuild(o); else placeObject(groups.get(o.id), o); changed(); };
   $("pObjName").onchange = (e) => { pushUndo(); o.name = e.target.value.trim() || a.label; $("propsFor").textContent = o.name; changed(); };
+  $("pActive").onchange = (e) => { pushUndo(); o.visible = e.target.checked; changed(); drawProps(); };
+  $("pTag").onchange = (e) => { pushUndo(); const t = e.target.value.replace(/[^\w \-]/g, "").trim().slice(0, 30); if (t) o.tag = t; else delete o.tag; changed(); };
+  $("pParent").onchange = (e) => { if (setParent(o.id, e.target.value)) { changed(); drawProps(); } };
   box.querySelectorAll("input[data-k]").forEach((inp) => {
     inp.onchange = () => {
       const k = inp.dataset.k, i = +inp.dataset.i;
       let v = Number(inp.value); if (!Number.isFinite(v)) { inp.value = o[k][i]; return; }
       if (k === "size") v = Math.max(0.1, Math.min(1024, v));
-      edit(() => { o[k][i] = r2(v); }, k === "size");
+      const ks = k === "size" ? null : kidsSnapshot([o.id]); // (its children come along)
+      edit(() => { o[k][i] = r2(v); if (ks) { placeObject(groups.get(o.id), o); kidsStart = ks; carryKids(); kidsStart = null; } }, k === "size");
     };
   });
   const colorSet = (c) => edit(() => { o.color = c; if (o.parts) for (const p of o.parts) p.color = c; }, true); // (🧩 a mesh: paints every piece)
@@ -1710,6 +1890,30 @@ function openSharedGame(meta) {
 $("gameName").onchange = (e) => { if (!game) return; game.name = e.target.value.trim() || "My Game"; e.target.value = game.name; changed(true); if (!selected) drawProps(); };
 
 // ---------------------------------------------------------------- Play test
+// ▶ Play / ⏸ Pause / ⏭ Step / ■ Stop (top middle, like Unity). The game runs in the middle while the Hierarchy,
+// Inspector and Console stay on screen (greyed out: changes made while playing would be lost, like in Unity), unless
+// ⛶ Maximize on Play is on. 🎬 Scene / 🎮 Game: while playing, Scene lets you fly the studio camera around the running
+// game (the player stands still), Game is the player's view. Stop puts everything back the way it was before Play.
+let paused = false, stepOnce = false, viewMode = "game", sceneCam = null;
+function setPlayButtons() {
+  $("btnPlay").classList.toggle("on", !!playing);
+  $("btnPlay").textContent = playing ? "▶ Playing" : "▶ Play";
+  $("btnPause").disabled = !playing; $("btnStep").disabled = !playing || !paused; $("btnStopEd").disabled = !playing;
+  $("btnPause").classList.toggle("on", !!playing && paused);
+  document.body.classList.toggle("paused", !!playing && paused);
+  document.querySelectorAll("#viewTabs [data-vt]").forEach((b) => b.classList.toggle("on", b.dataset.vt === (playing ? viewMode : "scene")));
+  $("btnMaxPlay").classList.toggle("on", document.body.classList.contains("max-play"));
+}
+function setView(v) {
+  if (!playing) { if (v === "game") play(); return; }
+  viewMode = v === "scene" ? "scene" : "game";
+  document.body.classList.toggle("scene-view", viewMode === "scene");
+  if (viewMode === "scene") { sceneCam = { p: camera.position.clone(), t: playing.pos.clone().add(new THREE.Vector3(0, 2, 0)) }; orbit.target.copy(sceneCam.t); orbit.enabled = true; }
+  else orbit.enabled = false;
+  playing.setInput(viewMode === "game");
+  setPlayButtons(); canvas.focus();
+}
+function togglePause() { if (!playing) return; paused = !paused; setPlayButtons(); toast(paused ? "⏸ Paused. ⏭ goes one frame at a time." : "▶ Playing again", 1.5); }
 function play() {
   if (!game || playing) return;
   flushScript(); closeScript(); hideMenu();
@@ -1718,15 +1922,17 @@ function play() {
   clearOutput();
   const camSave = { p: camera.position.clone(), t: orbit.target.clone() };
   orbit.enabled = false;
+  paused = false; viewMode = "game"; document.body.classList.remove("scene-view");
   document.body.classList.add("playing");
   playing = startPlay(world, sanitize(JSON.parse(JSON.stringify(game))), {
     onStop(again) {
-      playing = null;
-      document.body.classList.remove("playing");
+      playing = null; paused = false;
+      document.body.classList.remove("playing", "scene-view", "paused");
       orbit.enabled = true;
       camera.position.copy(camSave.p); orbit.target.copy(camSave.t);
       world.setSky(game.settings.sky, true);
       rebuildAll();
+      setPlayButtons();
       canvas.focus();
       if (again) play();
     },
@@ -1736,6 +1942,7 @@ function play() {
     live: collab && collab.sid ? "st" + collab.sid : null,
   });
   if (collab && collab.sid) toast("👥 Testing together: everyone in this shared game who presses ▶ Play joins you.", 3);
+  setPlayButtons();
 }
 
 // ---------------------------------------------------------------- 🎒 Player starts with (weapons.js)
@@ -1953,12 +2160,12 @@ function runTool(sc, name) {
   sc = game.scripts.find((x) => x.id === sc.id) || sc;
   toolRunning = true; $("btnTools").classList.add("busy");
   toast("🧰 " + name + "…", 30);
-  const things = game.objects.map((o) => ({ id: o.id, kind: "part", type: o.type, name: o.name, x: o.pos[0], y: o.pos[1], z: o.pos[2], ry: o.rot[1],
-    sx: o.size[0], sy: o.size[1], sz: o.size[2], color: o.color, visible: o.visible, solid: o.solid, text: o.text || "", transp: o.transp || 0 }));
+  const things = game.objects.map((o) => ({ id: o.id, kind: "part", type: o.type, name: o.name, x: o.pos[0], y: o.pos[1], z: o.pos[2], ry: o.rot[1], rx: o.rot[0], rz: o.rot[2],
+    sx: o.size[0], sy: o.size[1], sz: o.size[2], color: o.color, visible: o.visible, solid: o.solid, text: o.text || "", transp: o.transp || 0, tag: o.tag || "", parent: o.parent || "" }));
   const sp = game.objects.find((o) => o.b.k === "spawn"), cmds = [];
   let fatal = "", outs = 0; // (outs: answers from the script box; the 1st is its start, the 2nd has the tool)
   const host = startScripts([{ id: sc.id, name: sc.name, on: "", code: sc.code }], things, { x: sp ? sp.pos[0] : 0, y: sp ? sp.pos[1] + 3 : 3, z: sp ? sp.pos[2] : 0, coins: 0, health: 100 },
-    { apply(c) { outs++; if (cmds.length < 20000) cmds.push(...c.slice(0, 20000 - cmds.length)); }, fatal(t) { fatal = t; } });
+    { apply(c) { outs++; if (cmds.length < 20000) cmds.push(...c.slice(0, 20000 - cmds.length)); }, fatal(t) { fatal = t; } }, { tool: true });
   host.event("tool", name);
   let n = 0, quiet = 0, last = 0;
   const timer = setInterval(() => {
@@ -1976,7 +2183,7 @@ function applyTool(cmds, sc, name) {
   const ids = new Map(), objOf = (a) => obj(ids.get(a) || a);
   let made = 0, changedN = 0, gone = 0, msg = "";
   const NUM = (v, lo, hi) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
-  const hasWork = cmds.some((c) => Array.isArray(c) && /^(build|destroy|pos|rot|size|color|vis|solid|transp|text|clone)$/.test(c[0]));
+  const hasWork = cmds.some((c) => Array.isArray(c) && /^(build|destroy|pos|rot|rot3|mat|size|color|vis|solid|transp|text|clone)$/.test(c[0]));
   if (hasWork) pushUndo();
   for (const c of cmds) {
     if (!Array.isArray(c)) continue;
@@ -2001,6 +2208,9 @@ function applyTool(cmds, sc, name) {
     else if (k === "text") { const o = objOf(a); if (o) { o.text = String(b).slice(0, 120); changedN++; } }
     else if (k === "msg") msg = String(a).slice(0, 200);
     else if (k === "print") output("print", String(a).slice(0, 500));
+    else if (k === "log") output(a === "warn" ? "warn" : a === "error" ? "err" : "print", String(b).slice(0, 500));
+    else if (k === "rot3") { const o = objOf(a), r = [b, cc, d].map((x) => NUM(x, -1e6, 1e6)); if (o && !r.includes(null)) { o.rot = r.map((x) => r2(x % 360)); changedN++; } }
+    else if (k === "mat") { const o = objOf(a); if (o && MATERIALS.some(([m]) => m === b)) { o.mat = b; changedN++; } }
     else if (k === "err") output("err", "📜 " + String(a).slice(0, 40) + (b ? " (line " + b + ")" : "") + ": " + String(cc).slice(0, 300), { id: String(d || ""), line: +b || 0 });
   }
   if (hasWork) { rebuildAll(); drawTree(); drawProps(); changed(true); }
@@ -2024,17 +2234,12 @@ function showChat(on) {
 $("btnChat").onclick = () => showChat(!chatOpen);
 
 // ---------------------------------------------------------------- the Output box (script errors and print())
-function clearOutput() { $("outList").innerHTML = ""; $("output").classList.add("hidden"); lastErr.clear(); }
+// (now the 🖥️ Console in the bottom dock, dock.js; the old floating Output box stays hidden)
+function clearOutput() { playStarted(); lastErr.clear(); }
 function output(kind, text, where) {
-  const list = $("outList");
-  if (list.childElementCount > 200) list.firstChild.remove();
   const sid = where && where.id && game.scripts.some((x) => x.id === where.id) ? where.id : "";
   if (sid && where.line && !lastErr.has(sid)) lastErr.set(sid, where.line);
-  list.insertAdjacentHTML("beforeend", '<div class="out-' + kind + '">' + esc(text) + "</div>");
-  list.scrollTop = list.scrollHeight;
-  $("output").classList.remove("hidden");
-  const div = list.lastChild;
-  if (sid) { div.title = "Click to open this script"; div.onclick = () => { if (playing) playing.stop(); editScript(sid); }; }
+  conLog(kind, text, sid ? { id: sid, line: where.line || 0 } : null);
 }
 $("outClose").onclick = () => $("output").classList.add("hidden");
 $("outClear").onclick = () => { $("outList").innerHTML = ""; };
@@ -2043,7 +2248,12 @@ $("outClear").onclick = () => { $("outList").innerHTML = ""; };
 document.querySelectorAll(".tool").forEach((b) => (b.onclick = () => setTool(b.dataset.tool)));
 $("btnSnap").onclick = () => { snapIndex = (snapIndex + 1) % SNAPS.length; applySnap(); };
 $("btnUndo").onclick = undo; $("btnRedo").onclick = redo; $("btnDup").onclick = duplicate; $("btnDel").onclick = remove;
-$("btnPlay").onclick = play; $("btnGames").onclick = () => openGames(false); $("btnShare").onclick = openSharing;
+$("btnPlay").onclick = () => (playing ? null : play()); $("btnPause").onclick = togglePause; $("btnStep").onclick = () => { if (playing && paused) stepOnce = true; };
+$("btnStopEd").onclick = () => { if (playing) playing.stop(); };
+document.querySelectorAll("#viewTabs [data-vt]").forEach((b) => (b.onclick = () => setView(b.dataset.vt)));
+$("btnMaxPlay").onclick = () => { const on = !document.body.classList.contains("max-play"); document.body.classList.toggle("max-play", on); try { localStorage.setItem("gv_maxplay", on ? "1" : "0"); } catch {} setPlayButtons(); };
+try { if (localStorage.getItem("gv_maxplay") === "1") document.body.classList.add("max-play"); } catch {}
+$("btnGames").onclick = () => openGames(false); $("btnShare").onclick = openSharing;
 $("btnPublish").onclick = () => {
   if (!game) return;
   saveNow();
@@ -2060,7 +2270,8 @@ $("btnPublish").onclick = () => {
 const keys = new Set();
 const typing = () => { const a = document.activeElement; return a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT"); };
 window.addEventListener("keydown", (e) => {
-  if (playing || !$("modal").classList.contains("hidden")) return;
+  if (playing) { if (e.key === "F6") { e.preventDefault(); togglePause(); } else if (e.key === "F7") { e.preventDefault(); if (paused) stepOnce = true; } return; }
+  if (!$("modal").classList.contains("hidden")) return;
   if (typing()) { if (e.key === "Escape") document.activeElement.blur(); return; }
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -2075,6 +2286,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("addMenu").classList.contains("hidden")) { closeAddMenu(); return; }
   if (e.key === "Escape" && !$("ctxMenu").classList.contains("hidden")) { hideMenu(); return; }
   if (e.key === "F5") { e.preventDefault(); play(); return; }
+  if (e.key === "F2" && selected) { e.preventDefault(); renameInTree(selected); return; }
   if (k === "1") setTool("select"); else if (k === "2") setTool("translate"); else if (k === "3") setTool("rotate"); else if (k === "4") setTool("scale");
   else if (k === "f") focusSelected();
   else if (k === "g") { snapIndex = (snapIndex + 1) % SNAPS.length; applySnap(); }
@@ -2092,7 +2304,14 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05);
   world.resize();
-  if (playing) { playing.update(dt); renderer.render(scene, camera); return; }
+  if (playing) {
+    if (!paused || stepOnce) { playing.update(stepOnce ? 1 / 60 : dt); stepOnce = false; }
+    if (viewMode === "scene" && sceneCam && playing) { // (the studio camera, not the player's)
+      camera.position.copy(sceneCam.p); orbit.target.copy(sceneCam.t); orbit.update();
+      sceneCam.p.copy(camera.position); sceneCam.t.copy(orbit.target);
+    }
+    renderer.render(scene, camera); return;
+  }
   updateMixers(dt);
   const now = clock.elapsedTime;
   for (const o of game ? game.objects : []) { // (things with animations do their standing-still move while you build)
@@ -2171,5 +2390,19 @@ else if (g0) openGame(g0);
 else { openGame(makeGame("baseplate")); dirty = false; openGames(true); }
 frame();
 // (handy for testing in the console: GVStudio.tick(60) runs 60 frames even when the tab is in the background)
+// the bottom dock: 🖥️ Console + 📁 Project (dock.js)
+initDock({
+  game: () => game,
+  files: () => myFiles.map((f) => ({ ...f, kind: /^(png|jpeg)$/.test(f.type) ? "image" : "model" })),
+  openScript(id, line) { if (playing) playing.stop(); if (game.scripts.some((x) => x.id === id)) { if (line) lastErr.set(id, line); editScript(id); } },
+  placeFile: (f) => placeFile(f),
+  select: (id) => select(id),
+  addScript: (on) => addScript(on),
+  importFile: () => pickFile((f) => importAndPlace(f)),
+  templates: () => SCRIPT_TEMPLATES,
+  useTemplate: (t) => useTemplate(t),
+});
+setPlayButtons();
 window.GVStudio = { get game() { return game; }, get playing() { return playing; }, addAsset, select, play, world, addScript, addGui, editScript, placeFile, get myFiles() { return myFiles; }, refreshFiles,
+  get paused() { return paused; }, togglePause, setView, setParent, renameInTree, useTemplate, SCRIPT_TEMPLATES, output,
   tick(n, dt) { for (let i = 0; i < (n || 1) && playing; i++) playing.update(dt || 1 / 60); world.resize(); renderer.render(scene, camera); } };

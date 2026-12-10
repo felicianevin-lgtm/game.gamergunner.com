@@ -101,6 +101,15 @@ export const SFX = {
   bite() { tone(1046, 0.08, "square", 0, 0.3); tone(1046, 0.08, "square", 0, 0.3, 0.12); },
   reel() { tone(2600 + Math.random() * 400, 0.025, "square", 0, 0.08); },
   snap() { noise(0.12, 4000, 0.5, "highpass"); tone(300, 0.2, "triangle", 120, 0.3); },
+  // 👊 fist fights + the crowd + ✈️ fighter jets (brawl.js, city.js, jets.js)
+  punch(k = 1) { noise(0.09, 700, Math.min(0.8, 0.45 + k * 0.1), "lowpass"); tone(120, 0.09, "square", 55, 0.35); },
+  whiff() { noise(0.14, 2600, 0.22, "bandpass", 0, 700); },
+  counter() { tone(1320, 0.06, "square", 0, 0.25); tone(1760, 0.12, "square", 0, 0.25, 0.05); noise(0.1, 5000, 0.3, "highpass"); },
+  cheer() { for (let i = 0; i < 6; i++) noise(0.35, 1400 + Math.random() * 900, 0.16, "bandpass", i * 0.12, 2200); },
+  missile() { noise(0.9, 1800, 0.5, "bandpass", 0, 500); tone(300, 0.5, "sawtooth", 900, 0.12); },
+  lock() { tone(1700, 0.05, "square", 0, 0.16); },
+  locked() { tone(2200, 0.18, "square", 0, 0.2); },
+  jetby() { noise(1.4, 900, 0.5, "bandpass", 0, 250); },
   fish() { [659, 784, 988, 1318].forEach((f, i) => tone(f, 0.14, "triangle", 0, 0.3, i * 0.08)); noise(0.3, 1800, 0.25, "bandpass"); },
 };
 // ---- a police siren (wee-ooo wee-ooo). vol 0 = off

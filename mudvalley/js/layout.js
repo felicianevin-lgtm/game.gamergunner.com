@@ -48,7 +48,25 @@ export const FLATS = [
   { x: 246, z: -138, hx: 16, hz: 26, y: null, b: 12 }, { x: 210, z: 58, hx: 14, hz: 14, y: null, b: 12 }, { x: -428, z: 138, hx: 18, hz: 16, y: null, b: 12 },
   { x: 474, z: 84, hx: 18, hz: 16, y: null, b: 12 }, { x: 234, z: 342, hx: 34, hz: 24, y: null, b: 14 }, { x: -318, z: -200, hx: 34, hz: 24, y: null, b: 14 },
   { x: -340, z: -636, hx: 300, hz: 62, y: null, b: 30 }, // Mud Valley Airfield (the runway + apron, flight.js)
+  { x: 600, z: -681, hx: 240, hz: 204, y: 8, b: 34 }, // 🏙️ Crash City (city.js): skyscrapers, an air base, a fence all around
 ];
+// 🏙️ CRASH CITY (city.js), north of Copper Creek: a fenced-in city of tall buildings you can smash, with crowds watching
+// from the stands outside the fence. Streets on a grid; the air base (runway, apron, your hangar, the plane shop and
+// the fighter jets) is along the north side.
+export const CITY = {
+  x0: 378, x1: 822, z0: -866, z1: -496, y: 8, // (the fence)
+  xs: [395, 465, 535, 605, 675, 745, 805], zs: [-790, -720, -650, -580, -510], // (the streets)
+  runway: { x0: 400, x1: 800, z0: -852, z1: -826 }, apron: { x0: 400, x1: 800, z0: -826, z1: -798 },
+  parks: [[1, 1], [4, 2], [2, 3]], // (blocks [column, row] that are parks full of trees instead of towers)
+  plaza: [3, 1], // (the Fight Plaza: people hang out here, and some of them want to fight)
+  gates: [{ x: 535, z: -496 }, { x: 378, z: -650 }],
+};
+export const inCityPaved = (x, z) => {
+  const C = CITY; if (x < C.x0 || x > C.x1 || z < C.z0 || z > C.z1) return false;
+  if (z < C.zs[0] - 6) return true; // (the air base)
+  for (const [ci, ri] of C.parks) if (x > C.xs[ci] + 6 && x < C.xs[ci + 1] - 6 && z > C.zs[ri] + 6 && z < C.zs[ri + 1] - 6) return false;
+  return true;
+};
 // ✈️ Mud Valley Airfield (north-west of the valley, up the airport road from the Valley Loop): a long east-west
 // runway, a concrete apron with planes you can steal, a hangar and a control tower (flight.js builds it)
 export const AIRPORT = {
@@ -126,6 +144,11 @@ export const ROADS = [
   { pts: [[1282, -220], [1420, -120], [1500, 60], [1560, 260]], w: 9, name: "desertrd" }, // into the Red Rock Desert
   { pts: [[-330, -184], [-352, -181], [-385, -179], [-415, -182], [-433, -186]], w: 7, name: "peakdrive" }, // the Mega Mansion's driveway, out to the Valley Loop
   { pts: [[-168, -418], [-172, -470], [-184, -530], [-194, -572], [-198, -598]], w: 9, name: "airport" }, // up to the airfield
+  // 🏙️ Crash City: the street grid + the roads in (from Copper Creek, and from the Valley Loop)
+  { pts: [[400, -366], [420, -420], [470, -462], [520, -488], [535, -500], [535, -510]], w: 11, name: "cityS" },
+  { pts: [[160, -404], [230, -470], [300, -560], [350, -630], [378, -650], [395, -650]], w: 10, name: "cityW" },
+  ...[395, 465, 535, 605, 675, 745, 805].map((x) => ({ pts: [[x, -790], [x, -510]], w: x === 535 || x === 605 ? 12 : 10, town: true, main: x === 535, name: "city" })),
+  ...[-790, -720, -650, -580, -510].map((z) => ({ pts: [[395, z], [805, z]], w: z === -650 ? 12 : 10, town: true, main: z === -650, name: "city" })),
 ];
 export const TRAILS = [
   { pts: spiral, w: 7, name: "mountain" },
@@ -275,6 +298,10 @@ export const PLACES = {
   drift: { name: "Valley Drift Park", x: 240, z: 662, icon: "💨", color: "#ff5ad8", r: 7 },
   goat: { name: "Goat Trail (4x4)", x: -360, z: 64, icon: "🐐", color: "#b0b0b0" },
   airport: { name: "Mud Valley Airfield", x: -300, z: -625, icon: "✈️", color: "#6ad0ff" },
+  city: { name: "Crash City", x: 605, z: -650, icon: "🏙️", color: "#ff7a3a" },
+  hangar: { name: "Your Hangar (Crash City Air Base)", x: 470, z: -806, icon: "🛩️", color: "#6ad0ff", r: 5 },
+  planeshop: { name: "Sky High Plane Shop", x: 560, z: -806, icon: "✈️", color: "#ffd23a", r: 5 },
+  fightplaza: { name: "Fight Plaza", x: 640, z: -685, icon: "👊", color: "#ff3a5a" },
   // pawn shops all around the map (sell the stuff in your backpack: npcs.js)
   pawn0: { name: "Pawn Shop (North of Town)", x: -31, z: -106, icon: "💰", color: "#d0a030" },
   pawn1: { name: "Pawn Shop (South Road)", x: 96, z: 396, icon: "💰", color: "#d0a030" },

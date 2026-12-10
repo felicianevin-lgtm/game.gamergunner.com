@@ -116,7 +116,7 @@ export function stepPlane(b, inp, dt) {
     const off = (k / (nC - 1) - 0.5) * len * 0.85, cx = b.x + fx * off, cz = b.z + fz * off, p = pushOut(cx, cz, rad, b.y + 0.6);
     if (!p.hit) continue;
     // (lots of things only say "tall" (99 m) without a real height: up in the air, only count them if you're down low)
-    if (b.air && p.top > 90 && b.y - groundAt(cx, cz) > 12) continue;
+    if (b.air && p.top > 90 && !p.real && b.y - groundAt(cx, cz) > 12) continue;
     b.x += p.x - cx; b.z += p.z - cz;
     const vn = b.vx * p.nx + b.vz * p.nz;
     if (vn < 0) { const sp = Math.abs(b.spd); if (sp > FLY.blastHit) b.crash = Math.max(b.crash, sp); else if (b.air || sp > 14) b.rough = Math.max(b.rough, 6 + sp * 1.4); else b.hit = Math.max(b.hit, -vn); b.spd *= 0.25; b.vx -= p.nx * vn; b.vz -= p.nz * vn; }

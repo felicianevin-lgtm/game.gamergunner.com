@@ -78,6 +78,7 @@ export const VEHICLES = [
   // ✈️ airplanes: they sit at the Mud Valley Airfield (flight.js) and you can steal them. Never at the dealership.
   // top/acc: air speed (m/s). takeoff = how fast you need to go to lift off, stall = too slow and the nose drops
   { id: "jumbo", name: "Sky Whale Jumbo Jet", price: 0, plane: true, jet: true, top: 82, acc: 8, grip: 8, turn: 0.6, takeoff: 40, stall: 30, off: { dirt: 0.4, grass: 0.45, mud: 0.1 }, size: 9, tow: 0, color: 0xd0302a, engine: 55, crawl: 0.1, desc: "A GIANT four-engine jumbo jet. Needs the whole runway to take off, and makes the biggest boom in the valley." },
+  { id: "fighter", name: "Thunderhawk X-9 Fighter Jet", price: 0, plane: true, jet: true, fighter: true, top: 125, acc: 24, grip: 8, turn: 1.6, takeoff: 34, stall: 24, off: { dirt: 0.4, grass: 0.45, mud: 0.1 }, size: 9, tow: 0, color: 0x8a96a4, engine: 70, crawl: 0.1, desc: "A super fast fighter jet with homing missiles (Q or click to fire). Lock on to jets, helicopters, cop cars and buildings!" },
   { id: "bushplane", name: "Puddle Jumper Bush Plane", price: 0, plane: true, top: 44, acc: 9, grip: 8, turn: 0.95, takeoff: 16, stall: 11, off: { dirt: 0.8, grass: 0.85, mud: 0.4 }, size: 9, tow: 0, color: 0xffc21a, engine: 85, crawl: 0.2, desc: "A slow, friendly high-wing plane with big fat tires. Takes off in no time, lands almost anywhere." },
 ];
 export const vehicleById = (id) => VEHICLES.find((v) => v.id === id) || VEHICLES[0];
@@ -1665,6 +1666,32 @@ BUILD.bushplane = (C) => {
   gearUp(C, n0, 0.68);
   bx(b, 0.08, 0.06, 0.12, 5.38, 2.25, 0.4, M.tail); bx(b, 0.08, 0.06, 0.12, -5.38, 2.25, 0.4, new THREE.MeshBasicMaterial({ color: 0x2aff6a }));
   wheel(C, 0, 2.45, 0.27, 0.15, true); wheel(C, 1.15, 1.0, 0.44, 0.3, false); wheel(C, -1.15, 1.0, 0.44, 0.3, false);
+};
+
+// Thunderhawk X-9 Fighter Jet: a sleek gray delta-wing jet with a bubble canopy, twin tails and a big afterburner
+BUILD.fighter = (C) => {
+  const b = C.body, P = C.paint, Y = 1.35;
+  C.len = 11.5; C.wid = 2.2; C.span = 8.4; C.seat.set(0, 1.55, 2.0); C.hitch.set(0, 0, -30); C.hood = null; C.plane = true;
+  fuselage(C, [[-5.6, 0.42], [-5.2, 0.5], [-3.6, 0.62], [-1.2, 0.72], [1.2, 0.7], [3.0, 0.55], [4.6, 0.32], [5.6, 0.12], [5.9, 0.01]], Y, P, 1.25, 0.8, 16);
+  // the bubble canopy + a dark nose cone + the intakes on the sides
+  const can = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), M.glass); can.scale.set(1, 0.85, 2.6); can.position.set(0, Y + 0.48, 2.0); b.add(can);
+  cy(b, 0.2, 0.9, 0, Y, 5.55, M.dark, 10, Math.PI / 2, 0, 0.01);
+  for (const s of [-1, 1]) { bx(b, 0.42, 0.62, 2.6, s * 0.95, Y - 0.12, 0.6, P); bx(b, 0.38, 0.52, 0.06, s * 0.95, Y - 0.12, 1.92, M.dark); }
+  // delta wings, little front canards, twin leaning tails, tail planes
+  wings(C, { span: 3.6, x0: 0.55, root: 5.2, tip: 1.0, thick: 0.14, sweep: 2.6, up: -0.05, y: Y - 0.05, z: -1.2 }, P);
+  wings(C, { span: 1.0, x0: 0.6, root: 0.9, tip: 0.35, thick: 0.06, sweep: 0.3, up: 0.05, y: Y + 0.1, z: 3.1 }, P);
+  wings(C, { span: 1.7, x0: 0.6, root: 1.6, tip: 0.6, thick: 0.08, sweep: 0.8, up: 0, y: Y - 0.1, z: -4.6 }, P);
+  for (const s of [-1, 1]) { const f = fin(C, s * 0.75, Y + 0.25, -4.3, 1.9, 2.2, 0.8, 1.2, P); f.rotation.z = -s * 0.32; }
+  for (const s of [-1, 1]) { bx(b, 0.04, 0.1, 3.2, s * 0.62, Y + 0.42, -1.0, M.dark); bx(b, 0.08, 0.06, 0.12, s * 4.15, Y - 0.08, -2.8, s > 0 ? M.tail : new THREE.MeshBasicMaterial({ color: 0x2aff6a })); } // stripes, wingtip lights
+  // the jet nozzle + the afterburner flame (C.jetFlame: jets.js makes it roar when you go fast)
+  cy(b, 0.42, 0.7, 0, Y, -5.75, M.dark, 14, Math.PI / 2, 0, 0.36);
+  const fl = new THREE.Mesh(new THREE.ConeGeometry(0.36, 2.6, 12), M.flame); fl.rotation.x = -Math.PI / 2; fl.position.set(0, Y, -7.3); b.add(fl); C.jetFlame = fl; C.anim = [...(C.anim || []), fl];
+  // landing gear (folds up)
+  const n0 = b.children.length;
+  tube(b, V3(0, Y - 0.4, 3.6), V3(0, 0.3, 3.65), 0.06, M.frame);
+  for (const s of [-1, 1]) tube(b, V3(s * 1.0, Y - 0.4, -1.4), V3(s * 1.25, 0.4, -1.45), 0.07, M.frame);
+  gearUp(C, n0, 0.75);
+  wheel(C, 0, 3.65, 0.3, 0.18, true); wheel(C, 1.25, -1.45, 0.4, 0.28, false); wheel(C, -1.25, -1.45, 0.4, 0.28, false);
 };
 
 BUILD.lawntractor = (C) => mower(C, false, true);

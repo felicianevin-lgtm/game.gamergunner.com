@@ -11,7 +11,7 @@ import { RELAY } from "./net.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const TOKENS = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|\b(\d+(?:\.\d+)?)\b|\b(const|let|var|function|return|if|else|for|while|of|in|new|true|false|null|undefined|await|async|break|continue|this)\b|\b(me|player|find|findAll|all|say|print|after|every|wait|onUpdate|onKey|sound|win|lose|random|shared|game|camera)\b/g;
+const TOKENS = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?)|\b(\d+(?:\.\d+)?)\b|\b(const|let|var|function|return|if|else|for|while|of|in|new|true|false|null|undefined|await|async|break|continue|this)\b|\b(me|player|find|findAll|all|say|print|after|every|wait|onUpdate|onKey|sound|win|lose|random|shared|game|camera|ui|input|time|tween|animate|sequence|parallel|spawn|instantiate|destroy|findWithTag|findAllWithTag|console|Ease|lerp|clamp|start|update|lateUpdate|onClick|onTouch|onCollide|onTriggerEnter|onCollisionEnter|onKeyUp|onMouseDown|onMouseUp|onDestroy|playTone|restart|transform|gameObject)\b/g;
 
 export function starterCode(kind, name) {
   if (kind === "game") return '// 📜 A script for the whole game.\n// Get things by their name with find("Name"). Try 📚 Examples, or click a command on the right!\n\nsay("Welcome to my game!")\n';
@@ -52,10 +52,13 @@ function build() {
     items.map(([code, desc]) => '<button type="button" class="se-cmd" data-code="' + esc(code) + '"><code>' + esc(code.split("\n")[0]) + "</code><small>" + esc(desc) + "</small></button>").join("")).join("");
   $("seHelp").querySelectorAll(".se-cmd").forEach((b) => (b.onclick = () => insert(b.dataset.code)));
   const ta = $("seTa");
-  ta.addEventListener("input", () => { paint(); changed(); });
+  ta.addEventListener("input", () => { paint(); changed(); acUpdate(); });
+  ta.addEventListener("blur", () => setTimeout(acClose, 150));
+  ta.addEventListener("click", acClose);
   ta.addEventListener("scroll", () => { $("seHl").scrollTop = ta.scrollTop; $("seHl").scrollLeft = ta.scrollLeft; $("seGut").scrollTop = ta.scrollTop; });
   ta.addEventListener("keydown", (e) => {
     e.stopPropagation(); // (keys here are for typing, not the studio's shortcuts)
+    if (acKey(e)) return;
     if (e.key === "Tab") { e.preventDefault(); insert("  "); }
     else if (e.key === "Enter") {
       const before = ta.value.slice(0, ta.selectionStart), line = before.slice(before.lastIndexOf("\n") + 1);
@@ -417,4 +420,81 @@ function openMaker() {
     paint(); changed();
   };
   update("when"); update("do");
+}
+
+// ---------------------------------------------------------------- autocomplete (type 2 letters, or a dot after me. / ui. / input. ...)
+// ↑ ↓ pick, Tab or Enter puts it in, Esc closes. The words come from the API (scripts.js RUNTIME).
+const AC_GLOBAL = [
+  ["me", "this thing"], ["player", "the player"], ["find", "find(\"Name\")"], ["findAll", "findAll(\"Name\")"], ["findWithTag", "findWithTag(\"Enemy\")"], ["findAllWithTag", "findAllWithTag(\"Coin\")"],
+  ["spawn", "spawn(\"cube\", { x, y, z })"], ["instantiate", "instantiate(thing, x, y, z)"], ["destroy", "destroy(thing, secs)"],
+  ["tween", "tween(thing, { y: 5 }, 1, { ease })"], ["animate", "animate(thing, [keys], { loop })"], ["sequence", "sequence(fn, 0.5, fn)"], ["parallel", "parallel(fn, fn)"],
+  ["ui", "GUI from code"], ["input", "keys + mouse"], ["camera", "the camera"], ["time", "time.deltaTime..."], ["console", "console.log / warn / error"], ["Ease", "easing names"],
+  ["print", "print(\"hi\")"], ["say", "say(\"Hi!\", 3)"], ["after", "after(2, fn)"], ["every", "every(1, fn)"], ["wait", "await wait(1)"], ["onUpdate", "onUpdate(fn)"], ["onKey", "onKey(\"e\", fn)"],
+  ["onKeyUp", "onKeyUp(\"e\", fn)"], ["onMouseDown", "onMouseDown(fn)"], ["onMouseUp", "onMouseUp(fn)"], ["onLateUpdate", "onLateUpdate(fn)"],
+  ["sound", "sound(\"coin\")"], ["playTone", "playTone(440, 0.2)"], ["win", "win(\"You win!\")"], ["lose", "lose(\"Game over\")"], ["restart", "restart()"], ["random", "random(1, 10)"],
+  ["lerp", "lerp(a, b, t)"], ["clamp", "clamp(v, lo, hi)"], ["shared", "values all scripts share"], ["game", "game.sky, game.time"],
+  ["function start() {\n  \n}", "start(): once at the start"], ["function update(dt) {\n  \n}", "update(dt): every frame"], ["function onClick() {\n  \n}", "onClick(): clicked"],
+  ["function onTouch() {\n  \n}", "onTouch(): the player touched it"], ["function onCollide(other) {\n  \n}", "onCollide(other): bumped"], ["function onKey(key) {\n  \n}", "onKey(key): a key"],
+];
+const AC_MEMBERS = {
+  thing: "x y z position rotation rotationX rotationY rotationZ scale material color transparency text visible solid name tag parent children transform gameObject velocity useGravity bounciness drag active moveTo move forward moveToward follow stop turn spin lookAt show hide toggle setActive setParent clone destroy tween animate stopTweens addForce setVelocity onClick onTouch onTouchEnd onCollide onHit distanceTo play".split(" "),
+  transform: "position rotation eulerAngles localScale forward right up parent setParent childCount getChild translate rotate lookAt gameObject".split(" "),
+  ui: "text button panel image slider bar healthBar label find all clear".split(" "),
+  uiel: "text x y w h color bg border size alpha visible value min max round bold align anchor rotation scale parent show hide toggle destroy onClick onChange tween animate moveTo add".split(" "),
+  input: "key axis mouse mouseX mouseY mouseDown anyKey isDown".split(" "),
+  camera: "view follow moveTo lookAt distance fov shake reset".split(" "),
+  time: "time deltaTime frameCount".split(" "),
+  console: "log warn error info".split(" "),
+  player: "x y z position health coins speed jump teleport respawn damage freeze unfreeze distanceTo".split(" "),
+  Ease: "linear easeIn easeOut easeInOut cubicIn cubicOut cubicInOut sineIn sineOut sineInOut backIn backOut elasticIn elasticOut bounceIn bounceOut".split(" "),
+};
+let ac = null; // {box, items, i, from, to}
+function acClose() { if (ac) { ac.box.remove(); ac = null; } }
+function acUpdate() {
+  const ta = $("seTa"); if (!ta || ta.selectionStart !== ta.selectionEnd) { acClose(); return; }
+  const pos = ta.selectionStart, before = ta.value.slice(0, pos);
+  const m = before.match(/((?:[A-Za-z_$][\w$]*\.)*)([A-Za-z_$][\w$]*)?$/);
+  if (!m) { acClose(); return; }
+  const owner = m[1] ? m[1].slice(0, -1).split(".").pop() : "", word = m[2] || "";
+  if (/\/\/[^\n]*$/.test(before) || (!owner && word.length < 2)) { acClose(); return; }
+  let list;
+  if (owner) {
+    const key = owner === "transform" ? "transform" : AC_MEMBERS[owner] ? owner : /^(label|btn|button|bar|hp|panel|menu|slider|title|text)\w*$/i.test(owner) ? "uiel" : "thing";
+    list = AC_MEMBERS[key].map((n) => [n, owner + "." + n]);
+  } else list = AC_GLOBAL;
+  const lw = word.toLowerCase();
+  const items = list.filter(([n]) => { const bare = n.replace(/^function /, ""); return bare.toLowerCase().startsWith(lw) && bare !== word; }).slice(0, 12);
+  if (!items.length || (owner && !word && items.length > 40)) { acClose(); return; }
+  if (!ac) { ac = { box: document.createElement("div") }; ac.box.className = "se-ac"; ac.box.setAttribute("role", "listbox"); ta.parentElement.appendChild(ac.box); }
+  ac.items = items; ac.i = 0; ac.from = pos - word.length; ac.to = pos;
+  ac.box.innerHTML = items.map(([n, d], i) => '<div role="option" data-i="' + i + '"' + (i ? "" : ' class="on"') + "><span>" + esc(n.split("\n")[0]) + "</span><small>" + esc(d) + "</small></div>").join("");
+  ac.box.querySelectorAll("[data-i]").forEach((d) => (d.onmousedown = (e) => { e.preventDefault(); ac.i = +d.dataset.i; acAccept(); }));
+  // where the caret is (the code font is monospace)
+  const cs = getComputedStyle(ta), cv = acAccept.cv || (acAccept.cv = document.createElement("canvas").getContext("2d"));
+  cv.font = cs.fontSize + " " + cs.fontFamily;
+  const cw = cv.measureText("M").width, lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+  const lines = before.split("\n"), col = lines[lines.length - 1].length - word.length;
+  ac.box.style.left = Math.max(0, parseFloat(cs.paddingLeft) + col * cw - ta.scrollLeft) + "px";
+  ac.box.style.top = (parseFloat(cs.paddingTop) + lines.length * lh - ta.scrollTop + 2) + "px";
+}
+function acAccept() {
+  const ta = $("seTa"); if (!ac) return;
+  const n = ac.items[ac.i][0], v = ta.value;
+  ta.value = v.slice(0, ac.from) + n + v.slice(ac.to);
+  let caret = ac.from + n.length;
+  const gap = n.indexOf("\n  \n"); if (gap >= 0) caret = ac.from + gap + 3; // (inside the function)
+  ta.setSelectionRange(caret, caret);
+  acClose(); ta.dispatchEvent(new Event("input")); acClose();
+}
+function acKey(e) {
+  if (!ac) return false;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); ac.i = (ac.i + (e.key === "ArrowDown" ? 1 : -1) + ac.items.length) % ac.items.length;
+    ac.box.querySelectorAll("[data-i]").forEach((d) => d.classList.toggle("on", +d.dataset.i === ac.i));
+    const on = ac.box.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+    return true;
+  }
+  if (e.key === "Tab" || e.key === "Enter") { e.preventDefault(); acAccept(); return true; }
+  if (e.key === "Escape") { e.preventDefault(); acClose(); return true; }
+  return false;
 }

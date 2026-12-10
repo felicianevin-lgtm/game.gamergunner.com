@@ -392,7 +392,7 @@ export class SkyForce {
     if (me.inCar && me.body) {
       const b = me.body; b.vx = b.vx * 0.35 + nx * 7 * k; b.vz = b.vz * 0.35 + nz * 7 * k; b.vy = Math.max(b.vy || 0, 5.5 * k); b.air = true; b.yawRate = (b.yawRate || 0) + rnd(-2.5, 2.5) * k;
       this.api.shake(0.7); this.api.fx.sparks(b.x, b.y + 1, b.z, 16); this.api.hurtMyCar(30 * k); // (blasts wreck your ride: wreck.js)
-      if ((this.toastT || 0) < this.t) { this.toastT = this.t + 3; this.api.toast(msg, "Your ride is taking damage! Keep moving!", "warn", 2000); }
+      if ((this.toastT || 0) < this.t) { this.toastT = this.t + 3; this.api.toast(msg, "That knocked you around! Keep moving!", "warn", 2000); }
     } else if (k >= 0.8) { this.api.die(msg); return; // on foot a direct hit is deadly
     } else {
       const w = me.walker; if (w && w.vx !== undefined) { w.vx = nx * 8 * k; w.vz = nz * 8 * k; w.vy = 6 * k; w.air = true; }

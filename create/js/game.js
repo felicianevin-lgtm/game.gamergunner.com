@@ -124,7 +124,19 @@ export function sanitize(g) {
       if (bones.length) c.bones = bones;
     }
     if (typeof o.text === "string" || BY_TYPE[o.type].text) c.text = String(o.text == null ? BY_TYPE[o.type].text || "" : o.text).slice(0, 120);
+    // 🌳 Hierarchy (editor.js): the thing it's inside (it moves with it; positions stay in the world) + a Tag for findWithTag
+    if (/^[a-z0-9]{1,20}$/i.test(o.parent || "")) c.parent = o.parent;
+    if (typeof o.tag === "string" && o.tag.trim()) c.tag = o.tag.replace(/[^\w \-]/g, "").trim().slice(0, 30);
+    if (!c.tag) delete c.tag;
     out.objects.push(c);
+  }
+  // parents must be things in this game, and nothing can end up inside itself
+  const ids = new Map(out.objects.map((o) => [o.id, o]));
+  for (const o of out.objects) {
+    if (!o.parent) continue;
+    let p = ids.get(o.parent), n = 0;
+    while (p && p !== o && n++ < 2000) p = p.parent ? ids.get(p.parent) : null;
+    if (!ids.has(o.parent) || p === o || o.parent === o.id) delete o.parent;
   }
   return out;
 }

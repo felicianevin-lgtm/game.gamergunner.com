@@ -36,6 +36,10 @@ import { initMenus, UI } from "./menus.js";
 import { Extras, TRICKS, todOffset } from "./extras.js";
 import { GFX, Ultra, fixNormals } from "./gfx.js";
 import { isPlane, stepPlane, buildAirport, animateAirport, Airfield } from "./flight.js";
+import { City } from "./city.js";
+import { Crash } from "./crash.js";
+import { Brawl } from "./brawl.js";
+import { Jets } from "./jets.js";
 import { initWreck, crashPts, stageOf, dress, burnFx, charModel, explode, updateBooms, deathScreen, deathTimer, hideDeath, DMG, STAGE_DMG } from "./wreck.js";
 
 const $ = (id) => document.getElementById(id);
@@ -83,7 +87,7 @@ const G = {
   // fast travel to your home (from the phone)
   goHome(h) { if (crime.noTeleport()) return; const yaw = h.yaw + Math.PI, f = freeSpot(h.garage.x, h.garage.z, yaw, mine() ? mine().m.len : 2); teleportMe(f.x, f.z, yaw); SFX.phone(); H.toast("Home sweet home!", h.name, "good"); },
 };
-let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras, airfield;
+let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras, airfield, city, crash, brawl, jets;
 const cam = { yaw: Math.PI, pitch: 0.3, zoom: 1, x: 0, y: 5, z: 0, tx: 0, ty: 0, tz: 0, snap: true };
 
 // ---------------------------------------------------------------- your vehicles + trailers in the world
@@ -263,7 +267,8 @@ function enterCar(c) {
   // ✈️ stealing a plane off the airfield apron
   if (c.airport && airfield && airfield.atHome(c)) {
     const nm = vehicleById(c.s.id).name;
-    if (S.role === "robber" && !(mp && mp.copsOff)) { crime.setWanted(Math.min(5, S.wanted + 1)); H.toast("✈️ You STOLE the " + nm + "!", "+1 wanted star. Taxi to the runway, hold W to take off!", "warn", 4200); }
+    const k = jets ? jets.stealStars(c) : 1;
+    if (k && S.role !== "cop" && !(mp && mp.copsOff)) { crime.setWanted(Math.min(5, S.wanted + k)); H.toast("✈️ You STOLE the " + nm + "!", "+" + k + " wanted star" + (k > 1 ? "s" : "") + (k >= 2 ? "! The AIR PATROL is coming for you!" : ". Taxi to the runway, hold W to take off!"), "warn", 4200); }
     else H.toast("✈️ You took the " + nm + "!", "Race down the runway with W, then hold W + S to lift off. S = pull up, W = nose down, A/D = roll, G = landing gear.", "good", 4600);
   }
   if (fishing && fishing.busy) fishing.cancel();
@@ -304,8 +309,11 @@ function rebuildModel(c) {
   if (m.rider) m.rider.root.visible = c === mine(); if (c.s.dmg) dress(m, c.s.dmg); placeModel(c.b);
 }
 // a ride takes damage (pts: 0..100). boom = blow up right now (a plane slamming into the ground)
+// (Rides don't take damage any more: only a plane smashing into the ground (boom) still makes a big crash.)
 function hurtCar(c, pts, boom) {
   if (!c || c.wreck || c.on || !(pts > 0) || (G.race && c === mine())) return;
+  if (!boom) return;
+  if (boom) { blowUp(c); return; }
   const s = c.s, was = s.dmg || 0; s.dmg = Math.min(100, was + pts);
   dress(c.m, s.dmg); applyLook(c.m, s);
   if (c === mine() && !boom && s.dmg < 100) {
@@ -322,8 +330,11 @@ function blowUp(c) {
   if (!v.plane && !v.boat) { b.vy = 6; b.air = true; b.airT = 0; b.vx *= 0.3; b.vz *= 0.3; b.yawRate = (Math.random() - 0.5) * 3; }
   const me = mapPos(), d = Math.hypot(me.x - b.x, me.z - b.z);
   G.shake = Math.max(G.shake, d < 40 * big ? 1 : d < 120 ? 0.4 : 0);
-  if (c === mine()) die("💥 Your " + v.name + " blew up with you inside!");
-  else if (!mine() && !inside() && !G.ride && d < DMG.blast * big && Math.abs(G.me.w.y - b.y) < 6) die("💥 You were standing too close to the explosion!");
+  if (city) city.impact(b.x, b.y, b.z, (v.jet ? 34 : 22) * Math.min(1.4, Math.max(0.6, Math.hypot(b.vx || 0, b.vy || 0, b.vz || 0) / 30)), "crash");
+  if (c === mine()) { // (you crawl out of the wreck: crashing can't hurt you)
+    exitCar(); const w = G.me.w; w.vx = -Math.sin(b.yaw) * 6; w.vz = -Math.cos(b.yaw) * 6; w.vy = 9; w.air = true; G.chute = null; if (G.me.chute) G.me.chute.visible = false;
+    H.toast("💥 KA-BOOM! What a crash!", "You got thrown clear without a scratch. The " + v.name + " is toast... it’ll be back at its spot soon.", "warn", 4200);
+  }
   else if (!mine() && !inside() && d < DMG.shove * big) { const w = G.me.w, k = 1 - d / (DMG.shove * big); w.vx = (w.x - b.x) / (d || 1) * 12 * k; w.vz = (w.z - b.z) / (d || 1) * 12 * k; w.vy = 6 * k; w.air = true; }
   // the blast damages every ride close by (chain reactions!)
   for (const o of [...G.CARS.values()]) { if (o === c || o.on || o.wreck) continue; const e = Math.hypot(o.b.x - b.x, o.b.z - b.z); if (e < 10 * big) hurtCar(o, 18 + 50 * (1 - e / (10 * big))); }
@@ -332,9 +343,9 @@ function blowUp(c) {
 // a friend's ride blew up near you (mp.js): same blast, but nothing of yours is in it
 function friendBoom(x, y, z, big, id) {
   explode(x, y, z, big);
-  if (G.ride && G.ride === id) { die("💥 The ride you were in blew up!"); return; }
+  if (G.ride && G.ride === id) { endRide(true); H.toast("💥 The ride you were in crashed!", "You got thrown clear. Phew!", "warn", 3000); }
+  if (city) city.impact(x, y, z, 22 * big, "crash");
   const me = mapPos(), d = Math.hypot(me.x - x, me.z - z); G.shake = Math.max(G.shake, d < 40 * big ? 1 : 0.3);
-  if (!mine() && !inside() && !G.ride && d < DMG.blast * big && Math.abs(G.me.w.y - y) < 6) die("💥 You were standing too close to the explosion!");
   for (const o of [...G.CARS.values()]) { if (o.on || o.wreck) continue; const e = Math.hypot(o.b.x - x, o.b.z - z); if (e < 10 * big) hurtCar(o, 18 + 50 * (1 - e / (10 * big))); }
 }
 // every step: rides on fire burn hotter until they blow, wrecks get towed away after a while
@@ -362,8 +373,10 @@ function towWreck(c) {
 }
 // 💀 you died: the screen goes dark red for a few seconds, then you wake up at the hospital
 const DEAD_T = 5;
-function die(why) {
+// Only the cops (police drones, the helicopter, the Air Patrol jets, cop players) can take you out now.
+function die(why, byCops) {
   if (G.dead || crime.jail) return;
+  if (!byCops) { G.shake = Math.max(G.shake, 0.5); H.toast("😵 OOF!", "That would have hurt... but nothing can take you out except the cops!", "warn", 2200); return; }
   G.dead = { t: 0, why }; G.hold = null; G.chute = null; if (G.me.chute) G.me.chute.visible = false;
   if (fishing.busy) fishing.cancel(); if (G.ride) endRide(false);
   deathScreen(why, DEAD_T); SFX.lose(); S.stats.deaths = (S.stats.deaths || 0) + 1;
@@ -653,6 +666,8 @@ function actions() {
       const house = id.startsWith("house_") ? HOUSES.find((h) => "house_" + h.id === id) : null;
       if (house) { out.E = { text: S.houses.includes(house.id) ? "Open garage" : "Look at " + house.name, fn: () => UI.house(house) }; break; }
       if (id === "dealer") { out.E = { text: "Enter Valley Motors", fn: () => UI.dealer() }; break; }
+      if (id === "planeshop" && jets) { out.E = { text: "✈️ Shop at the Sky High Plane Shop", fn: () => jets.menu("shop") }; break; }
+      if (id === "hangar" && jets) { out.E = { text: "🛩️ Your Hangar (" + (S.hangar || []).length + " plane" + ((S.hangar || []).length === 1 ? "" : "s") + ")", fn: () => jets.menu("hangar") }; break; }
       if (id === "jobs") { out.E = { text: "Look at the Job Board", fn: () => UI.jobs() }; break; }
       if (id === "customs") { out.E = c ? { text: "Customize your " + vehicleById(c.s.id).name, fn: () => UI.customs() } : { text: "Drive in here to customize", warn: true, fn: () => SFX.nope() }; break; }
       if (id === "wash") { out.E = c ? { text: "Car wash (free!)", fn: washCar } : { text: "Drive in to wash your ride", warn: true, fn: () => SFX.nope() }; break; }
@@ -1158,9 +1173,9 @@ function tick(dt) {
       } else if (h) { h.t = Math.max(0, h.t - dt * 0.5); }
     } else { G.hold = null; if (eTap && A.E && !G.race) A.E.fn(); }
     if (IN.pressed("KeyT") && A.T && !G.race) A.T.fn();
-    if (IN.pressed("KeyQ") && !G.race) { if (G.placing && A.Q) A.Q.fn(); else useItem(); }
+    if (IN.pressed("KeyQ") && !G.race) { if (G.placing && A.Q) A.Q.fn(); else if (!(jets && jets.fire())) useItem(); }
     if (IN.pressed("KeyV")) toggleFP();
-    if (IN.pressed("KeyX") && !G.race && !c) cycleItem();
+    if (IN.pressed("KeyX") && !G.race && !c) { if (!(brawl && brawl.x())) cycleItem(); }
     if (IN.pressed("KeyG")) { if (c && isPlane(c) && !c.wreck) planeGear(c); else if (c && c.police) { G.siren = !G.siren; SFX.click(); H.toast(G.siren ? "🚨 Siren ON" : "Siren off", "", "", 1200); } else if (c) SFX.nope(); }
     if (IN.pressed("KeyH")) (c && ["hauler", "monster"].includes(c.s.id) ? SFX.hornBig : SFX.horn)();
     if (IN.pressed("KeyR")) resetVehicle();
@@ -1177,13 +1192,14 @@ function tick(dt) {
     inp.wheelie = G.wheelieTap; G.wheelieTap = false;
     if (G.kick && G.kick.c === c) { inp.thr = 0; inp.wheelie = false; kickTick(c, dt); } else if (G.kick) G.kick = null;
     if (G.mode === "side" && G.panel === "customs") { c.b.vx = c.b.vz = 0; c.b.x += (36 - c.b.x) * 0.2; c.b.z += (-40 - c.b.z) * 0.2; c.b.yaw += dt * 0.35; } // (spinning on the turntable)
-    const plane = isPlane(c), b = plane ? stepPlane(c.b, inp, dt) : stepCar(c.b, inp, dt);
+    const plane = isPlane(c), spd0 = Math.hypot(c.b.vx || 0, c.b.vz || 0), b = plane ? stepPlane(c.b, inp, dt) : stepCar(c.b, inp, dt);
+    if (city && !c.wreck) city.rideHit(b, spd0, plane);
     if (plane) planeEffects(c, b, inp, dt); else if (!c.wreck) carEffects(c, b, inp, dt); else engine(false);
     extras.tick(dt, c);
   } else {
     extras.tick(dt, null);
     const w = IN.walk(); const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    const frozen = blocked || G.lockWalk || !!crime.ko || !!G.dead || !!G.ride || (fishing.busy && fishing.state !== "wait");
+    const frozen = blocked || G.lockWalk || (brawl && brawl.frozen()) || !!crime.ko || !!G.dead || !!G.ride || (fishing.busy && fishing.state !== "wait");
     if (fishing.state === "wait" && Math.hypot(w.x, w.y) > 0.3) fishing.cancel(); // (walking away reels the line in)
     const mx = frozen ? 0 : -fz * w.x + fx * w.y, mz = frozen ? 0 : fx * w.x + fz * w.y;
     const jump = !frozen && !fishing.busy && IN.pressed("Space");
@@ -1194,7 +1210,7 @@ function tick(dt) {
       if (G.chute) W0.vy = Math.max(W0.vy, -5);
       stepWalker(W0, mx, mz, w.run, jump && !G.chute, dt);
       if (G.chute) { if (!W0.air) { G.chute = null; G.me.chute.visible = false; SFX.land(1); H.toast("🪂 Touchdown!", "", "good", 1500); } }
-      else if (!W0.air && fall < -26 && waterDepth(W0.x, W0.z) < 0.6) die("💀 SPLAT! That was a long way down.");
+      else if (!W0.air && fall < -26 && waterDepth(W0.x, W0.z) < 0.6) { G.shake = 0.6; SFX.land(3); if (city) city.api.fx.dust(W0.x, W0.y, W0.z, 10); H.toast("💥 SUPER HERO LANDING!", "That was a long way down... and you're fine!", "good", 2200); }
     }
   }
   if (G.ride) { // (riding along: you go wherever your friend's ride goes)
@@ -1215,6 +1231,8 @@ function tick(dt) {
   }
   else if (!G.ride) { for (const o of G.CARS.values()) if (!o.on && !(o.b.t.boat && G.me.w.y > o.b.y + 0.3)) for (const k of carCircles(o.b)) bumpPair(G.me.w, 0.4, k, k.r, true); if (mp && mp.on) for (const k of mp.carCircles()) bumpPair(G.me.w, 0.4, k, k.r, true); }
   burnTick(dt);
+  if (crash) crash.update(dt, mapPos()); if (city) city.update(dt);
+  if (brawl) brawl.update(dt, IN); if (jets) jets.update(dt);
   for (const t of G.TRS.values()) { stepTrailer(t, dt); stepDoor(t, dt); }
   stepGarageDoors(dt);
   driveInTrailers();
@@ -1490,7 +1508,9 @@ function draw(dt) {
     else if (fishing.busy) { /* (fishing.draw does the pose) */ }
     else if (G.aimT > 0) p.pose("aim", G.time);
     else p.pose(w.air ? "jump" : w.moving > 7 ? "run" : w.moving > 0.5 ? "walk" : "stand", w.t, Math.min(1, w.moving / 4));
+    if (brawl && !G.ride && !crime.ko && !G.dead && !G.push && !G.chute && !fishing.busy && !w.air) brawl.posePlayer(p, w, G.time);
   }
+  if (brawl) brawl.draw(G.time);
   if (G.placing) { const sp = placeSpot(), gh = G.placing.ghost; gh.position.set(sp.x, groundAt(sp.x, sp.z), sp.z); gh.rotation.y = sp.yaw; }
   if (c && G.kick && G.kick.c === c) {
     const p = G.me.p, K = G.kick, seat = c.m.seat.clone(); c.m.body.updateMatrixWorld(true); c.m.body.localToWorld(seat);
@@ -1512,6 +1532,7 @@ function draw(dt) {
   extras.dark = sky.update(S.tod ?? 0.33); { const e = 1 - extras.dark * 0.85; world.clouds.material.emissive.setRGB(0.6 * e, 0.66 * e, 0.72 * e); world.clouds.material.color.setScalar(0.25 + 0.75 * e); }
   extras.draw(dt, c, camera.position, G.time, !inside() && G.mode !== "thumb");
   updateCamera(dt);
+  if (G.camOverride) { const o = G.camOverride; camera.far = Math.max(camera.far, 3000); camera.updateProjectionMatrix(); camera.position.set(o[0], o[1], o[2]); camera.lookAt(o[3], o[4], o[5]); } // (test hook: MV.G.camOverride = [x, y, z, lookX, lookY, lookZ])
   if (ultra) ultra.render(scene, camera, sky.sunAt(sunV), extras.dark); else renderer.render(scene, camera);
   hudTick(dt);
 }
@@ -1580,6 +1601,10 @@ async function boot() {
   world = buildWorld(scene);
   fx = new FX(scene);
   initWreck(scene, fx); G.airport = buildAirport(scene); // (💥 wreck.js + ✈️ the airfield: flight.js)
+  // 🏙️ Crash City + flying trees (city.js, crash.js)
+  crash = new Crash(scene);
+  city = new City(scene, { fx, crash, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, me: () => (G.me ? mapPos() : { x: 0, y: 0, z: 0 }), dark: () => extras.dark || 0 });
+  brawl = new Brawl({ scene, fx, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, cheer: (x, z, k, s) => city && city.cheer(x, z, k, s), me: () => (G.me && !mine() ? G.me : null), busy: () => !!mine() || !!crime.ko || !!G.dead || inside() || !!G.ride || !!G.race || G.mode !== "play", civs: () => (npcs ? npcs.civs : []), alarm: (x, z, r) => npcs && npcs.alarm(x, z, r) });
   // tricks, winch, lights, mowing, heavy equipment, the clock + the radio (extras.js)
   extras = new Extras(scene, { toast: H.toast, pay, bumpMoney: () => H.bumpMoney(), money, fx, S, save, low: !quality || IN.touch, inRace: () => !!G.race, lobbyTime: () => (mp && mp.on ? mp.lobbyTime() : null),
     radioText: (t) => { const el = $("radioTxt"); if (el) { el.textContent = t; el.classList.toggle("hidden", !t); } } });
@@ -1596,7 +1621,7 @@ async function boot() {
     const c = spawnCar(s);
     if (s.on && G.TRS.has(s.on)) { const tr = G.TRS.get(s.on); const sl = freeSlots(tr, sizeOf(c)); if (sl) { c.on = tr; loadOnto(tr, { uid: s.uid }, c.m, sl); } else s.on = null; }
   }
-  for (const c of G.CARS.values()) if (c.s.dmg) { if (c.s.dmg >= DMG.fire) c.s.dmg = DMG.smoke + 10; dress(c.m, c.s.dmg); applyLook(c.m, c.s); } // (saved crash damage: no fires when you load up)
+  for (const c of G.CARS.values()) if (c.s.dmg) { c.s.dmg = 0; dress(c.m, 0); applyLook(c.m, c.s); } // (rides don't take damage any more: old saved dents are gone)
   for (const c of G.CARS.values()) if (c.s.bed && G.CARS.has(c.s.bed) && !c.on && BEDS[G.CARS.get(c.s.bed).s.id]) putInBed(c, G.CARS.get(c.s.bed)); else c.s.bed = null;
   for (const t of G.TRS.values()) if (t.s.hitched && G.CARS.has(t.s.hitched) && !G.CARS.get(t.s.hitched).on) t.hitched = G.CARS.get(t.s.hitched).b;
   jobs = new Jobs(jobApi);
@@ -1609,7 +1634,7 @@ async function boot() {
     indoors: () => inside(), roomId: () => (inside() ? interiors.cur.bd.id : null), openVault: () => heist.openVault(),
     civilians: () => npcs.targets(), knockCiv: (c, role) => npcs.knock(c, role), alarm: (x, z, r) => npcs.alarm(x, z, r), dropMine: (x, z) => npcs.dropMine(x, z), confiscate: () => npcs.confiscate(),
     racing: () => !!G.race, copsOff: () => !!(mp && mp.copsOff), onRoad: () => !!mine() && (mine().b.surf === SURF.ROAD || mine().b.surf === SURF.TOWN),
-    hurtMyCar: (pts) => { const c = mine(); if (c) hurtCar(c, pts); }, die: (why) => die(why), dead: () => !!G.dead,
+    hurtMyCar: (pts) => { const c = mine(); if (c) hurtCar(c, pts); }, die: (why, byCops = true) => die(why, byCops), dead: () => !!G.dead,
     friends: () => (mp && mp.on ? mp.list() : []), zap: (id, k) => mp.zap(id, k), shared: (x, y, z, tx, ty, tz, w) => mp.shot([x, y, z], [tx, ty, tz], w),
   });
   fishing = new Fishing({ scene, fx, toast: H.toast, banner: H.banner, me: () => G.me.w, person: () => G.me.p, onBoat: () => boatDeckAt(G.me.w.x, G.me.w.z) > -1e9, rodModel: () => (S.equip === "rod" ? G.me.p.item && G.me.p.item.userData.bend ? G.me.p.item : itemModels["r" + S.rod] : null) });
@@ -1679,6 +1704,9 @@ async function boot() {
   // ✈️ the planes on the airfield apron (not yours: they go back to their spots, flight.js)
   airfield = new Airfield({ spawn: (s) => spawnCar(s), mine: () => mine(), me: () => mapPos(), taken: (id, paint) => !!(mp && mp.on && mp.hasRide(id, paint)),
     reset: (c) => { c.wreck = null; c.s.dmg = 0; rebuildModel(c); } });
+  jets = new Jets({ scene, camera, spawn: (s) => spawnCar(s), mine: () => mine(), me: () => mapPos(), toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, fx, city, crime, bumpMoney: () => H.bumpMoney(),
+    reset: (c) => { c.wreck = null; c.s.dmg = 0; rebuildModel(c); }, remove: (c) => { scene.remove(c.m.root); G.CARS.delete(c.s.uid); },
+    shotDown: (c) => { blowUp(c); die("🚀 The Air Patrol shot you down!", true); }, modal: (on) => { G.mode = on ? "modal" : "play"; } });
   if (S.role === "cop") { const c = spawnPoliceCar(); if (S.driving === POLICE_UID) { Object.assign(c.b, { x: S.px, z: S.pz }); settle(c.b); } }
   hotBeacons(S.role);
   applyItem();
@@ -1733,7 +1761,7 @@ const MV = {
   input: null,
   // drive with a fixed input for n steps (headless tests)
   drive(thr, steer, n = 60, hand = false) { const c = mine(); if (!c) return "on foot"; for (let i = 0; i < n; i++) { const pl = isPlane(c), b = pl ? stepPlane(c.b, { w: Math.max(0, thr), s: Math.max(0, -thr), steer, hand }, DT) : stepCar(c.b, { thr, steer, hand }, DT); if (pl) planeEffects(c, b, { thr, steer, hand }, DT); else carEffects(c, b, { thr, steer, hand }, DT); carVsStuff(c.b); for (const t of G.TRS.values()) stepTrailer(t, DT); if (G.tow) stepTrailer(G.tow, DT); jobs.update(DT); if (G.race) raceTick(DT); fx.update(DT); G.time += DT; } return MV.state; },
-  get airfield() { return airfield; }, hurt(pts) { hurtCar(mine(), pts); return mine() && mine().s.dmg; }, die(why = "test") { die(why); },
+  get airfield() { return airfield; }, hurt(pts) { hurtCar(mine(), pts); return mine() && mine().s.dmg; }, die(why = "test") { die(why, true); },
   step(n = 1) { for (let i = 0; i < n; i++) tick(DT); },
   render() { draw(DT); },
   freeze(v = true) { G.frozen = v; },
@@ -1751,6 +1779,7 @@ const MV = {
   camYaw(v) { cam.yaw = v; cam.snap = true; },
   info() { return { ...renderer.info.render, quality, pixelRatio: renderer.getPixelRatio() }; },
   ultra: () => ultra,
+  get city() { return city; }, get crash() { return crash; }, get brawl() { return brawl; }, get jets() { return jets; },
   get crime() { return crime; }, get fishing() { return fishing; }, get world() { return world; }, scene, camera, renderer,
   // hold a key for n steps (e.g. MV.hold("KeyE", 300) robs / cuffs)
   hold(code, n = 60) { IN.forceHeld(code, true); MV.step(n); IN.forceHeld(code, false); return MV.state; },

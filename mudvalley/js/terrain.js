@@ -2,7 +2,7 @@
 // and answers "how high is the ground here?" and "is this road, dirt or mud?" for the driving physics.
 import * as THREE from "/create/vendor/three.module.js";
 import { bakeGroup } from "./vehicles.js";
-import { HALF, EDGE, WATER_Y, riverX, RIVER_W, FORD_Z, MOUNTAIN, MANSION_HILL, POND, LAKE, FROST, RING_R, SPOKES, FLATS, ROADS, TRAILS, MUDS, RAMPS, MOTO_TRACK, SPEEDWAY, DRIFT_TRACK, MX2_TRACK, WHOOPS, AIRPORT } from "./layout.js";
+import { HALF, EDGE, WATER_Y, riverX, RIVER_W, FORD_Z, MOUNTAIN, MANSION_HILL, POND, LAKE, FROST, RING_R, SPOKES, FLATS, CITY, inCityPaved, ROADS, TRAILS, MUDS, RAMPS, MOTO_TRACK, SPEEDWAY, DRIFT_TRACK, MX2_TRACK, WHOOPS, AIRPORT } from "./layout.js";
 
 export const CELL = 5, N = (HALF * 2) / CELL; // the height grid: N x N squares of 5 m
 const V = N + 1;
@@ -327,7 +327,7 @@ function paintSurfaces() {
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
     const x = -HALF + (i + 0.5) * SC, z = -HALF + (j + 0.5) * SC, h = hAt(x, z);
     let c = SURF.GRASS;
-    if ((Math.abs(x) < 116 && Math.abs(z) < 106) || inCC(x, z)) c = SURF.TOWN;
+    if ((Math.abs(x) < 116 && Math.abs(z) < 106) || inCC(x, z) || inCityPaved(x, z)) c = SURF.TOWN;
     else if (Math.abs(x - riverX(z)) < RIVER_W + 5 || WATERS.some((P) => Math.abs(Math.hypot(x - P.x, z - P.z) - P.r - 3) < 6)) c = SURF.SAND;
     else if (h > 100 || slopeAt(x, z) > 0.95) c = SURF.ROCK;
     else if (desertAt(x, z) > 0.45) c = SURF.SAND; // desert sand
@@ -337,7 +337,7 @@ function paintSurfaces() {
   for (const [kind, code] of order) for (const p of PATHS) if (p.kind === kind) for (let i = 0; i < p.n; i++) stamp(p.x[i], p.z[i], p.w / 2 + (kind === "speedway" ? 1.4 : 0.3), code);
   for (const m of MUD_LIST) stamp(m.x, m.z, m.r * 0.92, SURF.MUD, (c) => c === SURF.ROAD);
   // the airfield's runway + apron are paved (no grass poking through, road grip for the planes' wheels)
-  for (const R of [AIRPORT.runway, AIRPORT.apron]) for (let j = Math.floor((R.z0 + HALF) / SC); j <= Math.floor((R.z1 + HALF) / SC); j++) for (let i = Math.floor((R.x0 + HALF) / SC); i <= Math.floor((R.x1 + HALF) / SC); i++) S[j * SN + i] = SURF.ROAD;
+  for (const R of [AIRPORT.runway, AIRPORT.apron, CITY.runway, CITY.apron]) for (let j = Math.floor((R.z0 + HALF) / SC); j <= Math.floor((R.z1 + HALF) / SC); j++) for (let i = Math.floor((R.x0 + HALF) / SC); i <= Math.floor((R.x1 + HALF) / SC); i++) S[j * SN + i] = SURF.ROAD;
   for (let j = 0; j < SN; j++) for (let i = 0; i < SN; i++) {
     const x = -HALF + (i + 0.5) * SC, z = -HALF + (j + 0.5) * SC;
     if (hAt(x, z) < WATER_Y - 0.05 && S[j * SN + i] !== SURF.ROAD && S[j * SN + i] !== SURF.MUD) S[j * SN + i] = SURF.WATER; // (super deep mud pits stay mud)
@@ -488,7 +488,7 @@ function groundColor(x, z, h, out) {
   else if (s === SURF.DIRT || s === SURF.TRACK) out.setRGB(0.6, 0.45, 0.29);
   else if (s === SURF.MUD) out.setRGB(0.36, 0.25, 0.15);
   else if (s === SURF.ROAD) out.setRGB(0.42, 0.44, 0.38);
-  else if (s === SURF.TOWN) { if (inCC(x, z)) out.setRGB(0.66, 0.62, 0.56); else out.setRGB(0.47, 0.72, 0.33); }
+  else if (s === SURF.TOWN) { if (inCityPaved(x, z)) out.setRGB(0.6, 0.6, 0.6); else if (inCC(x, z)) out.setRGB(0.66, 0.62, 0.56); else out.setRGB(0.47, 0.72, 0.33); }
   else if (h > 132 + n * 8) out.setRGB(0.95, 0.96, 1.0); // snow on top of Thunder Peak
   else if (s === SURF.ROCK || sl > 0.95) out.setRGB(0.5, 0.47, 0.43);
   else if (sl > 0.6) out.setRGB(0.36, 0.56, 0.3).lerp(tmpC.setRGB(0.5, 0.47, 0.43), (sl - 0.6) / 0.35);

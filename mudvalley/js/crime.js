@@ -163,7 +163,7 @@ export class Crime {
       if (!this.jail) { SFX.escape(); this.api.toast("You lost the cops!", S.loot ? "Now stash your " + money(S.loot) + " at the Robber Hideout." : "Phew!", "good", 4000); }
     }
   }
-  copCount() { return [0, 1, 2, 3, 3, 6][S.wanted]; }
+  copCount() { return [0, 2, 4, 7, 10, 14][S.wanted]; } // (way more cops with more stars)
   // how long nobody has to see you before you lose the cops (5 stars is MUCH harder)
   evadeNeed() { return S.wanted >= 5 ? 30 : 6 + S.wanted * 2; }
   // no teleporting / fast travel at 5 stars (phone Home, bring-a-car, races...). Returns true = blocked
@@ -275,7 +275,8 @@ export class Crime {
     if (k === 1 && !me.inCar) this.bleed(me.x, me.y + 1.2, me.z);
     if (p.role === "cop" && S.wanted > 0) this.knockOut("cop", false, p.n); // (then busted!)
     else if (k === 2 || me.inCar) this.knockOut("player", true, p.n); // (a taser only stuns you)
-    else this.api.die("🔫 " + p.n + " got you!");
+    else if (p.role === "cop") this.api.die("🔫 " + p.n + " got you!", true);
+    else this.knockOut("player", true, p.n); // (only the cops can take you out)
   }
   // you died (main.js): the cops forget you, and your loot is gone. Returns how much loot you lost.
   died() {
@@ -588,7 +589,7 @@ export class Crime {
       if (this.ko.t > 2.6) {
         const why = this.ko.why, soft = this.ko.soft; this.ko = null;
         if (soft) this.api.toast("You shook it off!", "", "good", 1500);
-        else if (S.role === "robber" && S.wanted > 0) this.bust();
+        else if (S.role !== "cop" && S.wanted > 0) this.bust();
         else { this.api.teleport(HOSPITAL.x, HOSPITAL.z, HOSPITAL.yaw); this.api.toast("You woke up at the Hospital", "All better! Back to it.", "good", 4000); }
       }
     }
@@ -655,7 +656,7 @@ export class Crime {
     // losing the cops: nobody sees you for long enough
     if (S.wanted > 0 && !this.jail) {
       const five = S.wanted >= 5;
-      if (seen || this.doorT > 0 || inAlarm || this.air.spotOn) this.evadeT = 0; else this.evadeT += dt * (S.gear.mask ? (five ? 1.2 : 1.5) : 1) * (this.hidden ? (five ? 1.3 : 2) : 1);
+      if (seen || this.doorT > 0 || inAlarm || this.air.spotOn || (this.jetSee || 0) > this.t) this.evadeT = 0; // (jetSee: Air Patrol jets on your tail, jets.js) else this.evadeT += dt * (S.gear.mask ? (five ? 1.2 : 1.5) : 1) * (this.hidden ? (five ? 1.3 : 2) : 1);
       if (this.evadeT > this.evadeNeed()) this.setWanted(0);
     }
     this.updatePatrols(dt, me);
