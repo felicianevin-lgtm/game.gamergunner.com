@@ -25,7 +25,7 @@ import { Camp, campItem, campModel, CAMP_MAX } from "./camp.js";
 import { Traffic } from "./traffic.js";
 import { FX } from "./fx.js";
 import { SFX, audio, setMuted, engine } from "./sfx.js";
-import { S, save, uid, slots, pay, spend, money, wipe } from "./save.js";
+import { S, save, uid, slots, pay, spend, money, wipe, saveOwner } from "./save.js";
 import { Jobs } from "./jobs.js";
 import { Race, raceById } from "./races.js";
 import { signTex, GARAGE_DOORS } from "./build.js";
@@ -1794,5 +1794,7 @@ const MV = {
 };
 MV.extras = () => extras;
 window.MV = MV;
-checkDev(); addEventListener("storage", (e) => { if (e.key === "gg_account") checkDev(); }); // (🛠 Dev menu: only the @GamerGunner account, the relay checks)
+checkDev(); // (🛠 Dev menu: only the @GamerGunner account, the relay checks)
+// signed in or out as someone else (in another tab)? Each account has its own save, so load that account's game
+addEventListener("storage", (e) => { if (e.key !== "gg_account") return; const a = account(); if ((a ? a.u.toLowerCase() : "") !== saveOwner()) location.reload(); else checkDev(); });
 boot().catch((e) => { console.error(e); $("loading").querySelector("span").textContent = "Oops! Something went wrong: " + e.message; });

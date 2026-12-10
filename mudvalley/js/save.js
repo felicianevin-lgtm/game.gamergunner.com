@@ -2,8 +2,14 @@
 // trailers, houses, best race times and stats.
 import { newCar } from "./vehicles.js";
 import { HOUSES } from "./layout.js";
+import { account } from "/create/js/net.js";
 
-const KEY = "gv_mudvalley";
+// Every GunnerVerse account has its OWN save (keyed by its sign-in name, not the name shown on the front), so a
+// different account starts fresh. Playing signed out uses the old "gv_mudvalley" save (the guest save), and that one
+// is never copied into an account.
+const ACC = (() => { const a = account(); return a ? a.u.toLowerCase() : ""; })();
+const KEY = ACC ? "gv_mudvalley:" + ACC : "gv_mudvalley";
+export const saveOwner = () => ACC;
 export const START_MONEY = 800;
 // bump this to set EVERYONE's money back to START_MONEY once, the next time they load the game
 // (1 = Dec 10 2026: the big money reset)
