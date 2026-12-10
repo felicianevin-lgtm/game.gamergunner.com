@@ -5,11 +5,14 @@ import { HOUSES } from "./layout.js";
 
 const KEY = "gv_mudvalley";
 export const START_MONEY = 800;
+// bump this to set EVERYONE's money back to START_MONEY once, the next time they load the game
+// (1 = Dec 10 2026: the big money reset)
+const MONEY_RESET = 1;
 
 function fresh() {
   const truck = newCar("pickup", 1); Object.assign(truck, { x: -94, z: 32, yaw: Math.PI });
   return {
-    v: 2, money: START_MONEY, cars: [truck], trailers: [], houses: ["lot"], home: "lot", nextId: 2,
+    v: 2, money: START_MONEY, moneyReset: MONEY_RESET, cars: [truck], trailers: [], houses: ["lot"], home: "lot", nextId: 2,
     driving: 1, px: -90, pz: 24, best: {}, wins: {}, stats: { jobs: 0, earned: 0, races: 0, bigAir: 0, played: 0, robberies: 0, stolen: 0, busted: 0, arrests: 0, fish: 0 }, intro: false, muted: false,
     // careers: "civ" (civilian), "robber" or "cop"
     role: "civ", gear: {}, blasters: [], blaster: null, rods: [], rod: null, equip: "none", loot: 0, wanted: 0,
@@ -44,6 +47,7 @@ function load() {
   if (!Array.isArray(s.closet)) s.closet = []; // (clothing styles you bought: "top1", "hat2"...) // (delivery boxes on the ground you haven't opened yet)
   if (!Array.isArray(s.houses) || !s.houses.includes("lot")) s.houses = ["lot", ...(Array.isArray(s.houses) ? s.houses : [])];
   s.money = Math.max(0, Math.floor(+s.money || 0));
+  if (s.moneyReset !== MONEY_RESET) { s.money = START_MONEY; s.moneyReset = MONEY_RESET; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} }
   return s;
 }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} }

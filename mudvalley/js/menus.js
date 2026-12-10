@@ -7,7 +7,7 @@ import { RACES } from "./races.js";
 import { S, money, slots, save } from "./save.js";
 import { SFX } from "./sfx.js";
 import * as H from "./hud.js";
-import { RELAY } from "/create/js/net.js";
+import { RELAY, account } from "/create/js/net.js";
 import { GEAR, BLASTERS, RANKS, rankOf, nextRank, lootCap, BOOK_PAY } from "./crime.js";
 import { RODS, FISH, fishById, fishValue, coolerValue, COOLER, RARITY_COLOR } from "./fishing.js";
 import { QUICK } from "./mp.js";
@@ -337,10 +337,15 @@ function raceResults(r) {
 }
 
 // ---------------------------------------------------------------- the phone
-// the Dev app on the phone: unlocked with a code (stays unlocked until you close the tab)
-const DEV_CODE = "2468";
-let devUnlocked = false;
-const devOpen = () => { if (devUnlocked) return true; try { return sessionStorage.getItem("mv_dev") === "1"; } catch { return false; } };
+// the Dev app on the phone: ONLY for the @GamerGunner account (its sign-in name, not the name shown on the front).
+// The relay checks the sign-in (POST /mv/dev), so nobody can turn it on just by typing something in their browser.
+let devOk = false;
+export function checkDev() {
+  const a = account(); devOk = false;
+  if (!a) return;
+  fetch(RELAY + "/mv/dev", { method: "POST", body: JSON.stringify({ t: a.t }) }).then((r) => r.json()).then((r) => { devOk = !!(r && r.ok && r.dev); }).catch(() => {});
+}
+const devOpen = () => devOk;
 let sdTab = "frame", vpTab = "frame";
 let waitKey = null;
 function phone(view = "home") {
@@ -348,7 +353,7 @@ function phone(view = "home") {
   const back = `<button type="button" class="small" data-a="view" data-v="home">← Back</button>`;
   let html = "";
   if (view === "home") html = `<h2>📱 PHONE</h2><div class="bank">${money(S.money)}</div>
-    <div class="apps">${[["jobs", "💼", "Jobs"], ["career", S.role === "cop" ? "👮" : S.role === "robber" ? "🦹" : "🧑", "Career"], ["friends", "👥", "Lobby"], ["messages", "💬", "Messages" + (GM.mp.unread ? " (" + GM.mp.unread + ")" : "")], ["map", "🗺️", "Map"], ["rides", "🚗", "My Rides"], ["races", "🏁", "Races"], ["fishlog", "🐟", "Fish Log"], ["backpack", "🎒", "Backpack"], ["ideas", "💡", "Ideas"], ["houses", "🏠", "Houses"], ["gps", "📍", "Places"], ["home", "🏡", "Go Home"], ["stats", "📊", "Stats"], ["settings", "⚙️", "Settings"], ["help", "❓", "Help"], ["skydrop", "📦", "SkyDrop"], ["market", "🛒", "Marketplace" + (GM.market.list.reduce((a, l) => a + l.offers.length, 0) ? " (" + GM.market.list.reduce((a, l) => a + l.offers.length, 0) + ")" : "")], ["camp", "⛺", "Camp Bag"], ["dev", "🛠", "Dev"]].map(([v, i, n]) => `<button type="button" class="app" data-a="view" data-v="${v}"><i>${i}</i>${n}</button>`).join("")}</div>
+    <div class="apps">${[["jobs", "💼", "Jobs"], ["career", S.role === "cop" ? "👮" : S.role === "robber" ? "🦹" : "🧑", "Career"], ["friends", "👥", "Lobby"], ["messages", "💬", "Messages" + (GM.mp.unread ? " (" + GM.mp.unread + ")" : "")], ["map", "🗺️", "Map"], ["rides", "🚗", "My Rides"], ["races", "🏁", "Races"], ["fishlog", "🐟", "Fish Log"], ["backpack", "🎒", "Backpack"], ["ideas", "💡", "Ideas"], ["houses", "🏠", "Houses"], ["gps", "📍", "Places"], ["home", "🏡", "Go Home"], ["stats", "📊", "Stats"], ["settings", "⚙️", "Settings"], ["help", "❓", "Help"], ["skydrop", "📦", "SkyDrop"], ["market", "🛒", "Marketplace" + (GM.market.list.reduce((a, l) => a + l.offers.length, 0) ? " (" + GM.market.list.reduce((a, l) => a + l.offers.length, 0) + ")" : "")], ["camp", "⛺", "Camp Bag"], ...(devOpen() ? [["dev", "🛠", "Dev"]] : [])].map(([v, i, n]) => `<button type="button" class="app" data-a="view" data-v="${v}"><i>${i}</i>${n}</button>`).join("")}</div>
     ${GM.G.race ? `<div class="btns"><button type="button" class="small" data-a="quitRace">🏳️ Quit the race</button></div>` : ""}`;
   if (view === "rides") html = `<h2>🚗 MY RIDES</h2>${back}<div class="list" style="margin-top:10px">${S.cars.map((c) => { const C = GM.G.CARS.get(c.uid); return `<div class="item"><span class="ico">${ICON[c.id]}</span><span class="nm"><b>${esc(vehicleById(c.id).name)}</b><small>${C.on ? "On a trailer" : C === GM.mine() ? "You're driving it" : "Parked"}</small></span>${C !== GM.mine() ? `<button type="button" class="small" data-a="gpsCar" data-v="${c.uid}">📍 GPS</button>` : ""}</div>`; }).join("")}</div><p class="note">To bring a ride to you, go to one of your houses (or Town Parking) and open the garage.</p>`;
   if (view === "races") html = `<h2>🏁 RACES</h2>${back}<div class="list" style="margin-top:10px">${RACES.map((r) => `<div class="item"><span class="ico">🏁</span><span class="nm"><b>${esc(r.name)}</b><small>1st: ${money(r.prize[0])} · Best: ${S.best[r.id] ? (r.drift ? S.best[r.id].toLocaleString() + " pts" : H.fmtTime(S.best[r.id])) : "—"} · Wins: ${S.wins[r.id] || 0}</small></span><button type="button" class="small" data-a="gpsPlace" data-v="${r.place}">📍 GPS</button></div>`).join("")}</div>`;
@@ -389,9 +394,7 @@ function phone(view = "home") {
       <p class="note">Build your own ride from parts in any of your garages (🏠 Open garage → 🔧 Build a ride).</p>`;
   }
   if (view === "dev") {
-    if (!devOpen()) html = `<h2>🛠 DEV</h2>${back}<p class="sub">Type the dev code:</p>
-      <input id="devCode" type="password" inputmode="numeric" maxlength="8" autocomplete="off" style="font:inherit;font-size:22px;letter-spacing:6px;width:9em;padding:8px;border-radius:8px;text-align:center">
-      <div class="btns"><button type="button" class="big" data-a="devUnlock">UNLOCK</button></div><p class="note" id="devNote"></p>`;
+    if (!devOpen()) html = `<h2>🛠 DEV</h2>${back}<p class="sub">The Dev menu is only for the @GamerGunner account.</p>`;
     else html = `<h2>🛠 DEV MENU</h2>${back}<div class="bank">${money(S.money)}</div>
       <h3>💵 Money</h3><p class="note">Type how much money you want:</p>
       <input id="devCash" type="number" min="0" max="999999999" step="1" value="${S.money}" style="font:inherit;font-size:18px;width:11em;padding:6px;border-radius:8px">
@@ -407,10 +410,9 @@ function phone(view = "home") {
       <h3>🏠 Houses</h3><div class="btns"><button type="button" class="small" data-a="devHouses">Own every house</button></div>
       <h3>🚨 Wanted stars</h3><div class="btns">${[0, 1, 2, 3, 4, 5].map((n) => `<button type="button" class="small" data-a="devWanted" data-v="${n}">${n ? "★".repeat(n) : "Clear"}</button>`).join("")}</div>
       <h3>🏆 Build contest</h3><p class="note">Players' builds go to the GunnerVerse 🛠 Dev menu (your profile on the GunnerVerse home page → 🛠 Dev menu → 🏆 Mud Valley build contest). Pick 3 winners there and they show up at Valley Motors for everyone.</p>
-      <div class="btns"><button type="button" class="small" data-a="devLock">🔒 Lock the dev menu</button></div>`;
+`;
   }
   modal(html, "phone");
-  if (view === "dev" && !devOpen()) { const i = document.getElementById("devCode"); if (i) { i.focus(); i.addEventListener("keydown", (e) => { if (e.key === "Enter") onAct("devUnlock"); }); } }
   onAct = (a, val) => {
     if (a === "rebind") {
       waitKey = val; SFX.click(); phone("controls");
@@ -424,8 +426,6 @@ function phone(view = "home") {
     if (a === "sdAdd") { GM.cartAdd(val); phone("skydrop"); return; }
     if (a === "sdRm") { GM.cartRemove(+val); phone("skydrop"); return; }
     if (a === "sdOrder") { if (GM.orderCart()) close(); else phone("skydrop"); return; }
-    if (a === "devUnlock") { const i = document.getElementById("devCode"); if (i && i.value.trim() === DEV_CODE) { try { sessionStorage.setItem("mv_dev", "1"); } catch {} devUnlocked = true; SFX.cash(); phone("dev"); } else { SFX.nope(); const n = document.getElementById("devNote"); if (n) n.textContent = "❌ Wrong code."; if (i) i.value = ""; } return; }
-    if (a === "devLock") { try { sessionStorage.removeItem("mv_dev"); } catch {} devUnlocked = false; phone("dev"); return; }
     if (a.startsWith("dev") && !devOpen()) return;
     if (a === "devSet") { const v = +document.getElementById("devCash").value; if (Number.isFinite(v)) { GM.devMoney(v); SFX.cash(); } phone("dev"); return; }
     if (a === "devSetN") { GM.devMoney(+val); phone("dev"); return; }

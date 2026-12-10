@@ -32,7 +32,7 @@ import { signTex, GARAGE_DOORS } from "./build.js";
 import { pushOut } from "./colliders.js";
 import * as H from "./hud.js";
 import * as IN from "./input.js";
-import { initMenus, UI } from "./menus.js";
+import { initMenus, UI, checkDev } from "./menus.js";
 import { Extras, TRICKS, todOffset } from "./extras.js";
 import { GFX, Ultra, fixNormals } from "./gfx.js";
 import { isPlane, stepPlane, buildAirport, animateAirport, Airfield } from "./flight.js";
@@ -1794,4 +1794,5 @@ const MV = {
 };
 MV.extras = () => extras;
 window.MV = MV;
+checkDev(); addEventListener("storage", (e) => { if (e.key === "gg_account") checkDev(); }); // (🛠 Dev menu: only the @GamerGunner account, the relay checks)
 boot().catch((e) => { console.error(e); $("loading").querySelector("span").textContent = "Oops! Something went wrong: " + e.message; });
