@@ -59,7 +59,9 @@ export function stepCar(b, inp, dt) {
   if (b.sa > 0.2) b.stoppieT += dt; else if (!b.stoppie && b.stoppieT > 0) { b.stoppieDone = b.stoppieT; b.stoppieT = 0; if (b.stoppieDone > 0.4) b.suspV -= 2; }
   if (b.wheelie) {
     b.offGas = thr > 0.1 || b.air ? 0 : b.offGas + dt;
-    if (!tricks || b.burn || b.offGas > 0.3 || thr < -0.1) b.wheelie = false;
+    // (a wheelie keeps going until YOU stop it: T again, or the brakes. Letting off the gas just coasts on the back
+    // wheel; only rolling to a stop with no gas brings the front down)
+    if (!tricks || b.burn || thr < -0.1 || (b.offGas > 2 && fwd < 1.5)) b.wheelie = false;
   }
   const waTarget = b.wheelie ? (t.quad ? 0.5 : 0.66) + Math.sin(performance.now() / 260) * 0.05 : 0;
   b.wa += (waTarget - b.wa) * Math.min(1, dt * (b.wheelie ? 3.2 : 7));

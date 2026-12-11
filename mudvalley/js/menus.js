@@ -8,6 +8,8 @@ import { S, money, slots, save } from "./save.js";
 import { SFX } from "./sfx.js";
 import * as H from "./hud.js";
 import { RELAY, account } from "/create/js/net.js";
+import { meCard } from "./rumble.js";
+import { lbFetch, lbMe } from "./lb.js";
 import { GEAR, BLASTERS, RANKS, rankOf, nextRank, lootCap, BOOK_PAY } from "./crime.js";
 import { RODS, FISH, fishById, fishValue, coolerValue, COOLER, RARITY_COLOR } from "./fishing.js";
 import { QUICK } from "./mp.js";
@@ -352,8 +354,8 @@ function phone(view = "home") {
   SFX.phone();
   const back = `<button type="button" class="small" data-a="view" data-v="home">← Back</button>`;
   let html = "";
-  if (view === "home") html = `<h2>📱 PHONE</h2><div class="bank">${money(S.money)}</div>
-    <div class="apps">${[["jobs", "💼", "Jobs"], ["career", S.role === "cop" ? "👮" : S.role === "robber" ? "🦹" : "🧑", "Career"], ["friends", "👥", "Lobby"], ["messages", "💬", "Messages" + (GM.mp.unread ? " (" + GM.mp.unread + ")" : "")], ["map", "🗺️", "Map"], ["rides", "🚗", "My Rides"], ["races", "🏁", "Races"], ["fishlog", "🐟", "Fish Log"], ["backpack", "🎒", "Backpack"], ["ideas", "💡", "Ideas"], ["houses", "🏠", "Houses"], ["gps", "📍", "Places"], ["home", "🏡", "Go Home"], ["stats", "📊", "Stats"], ["settings", "⚙️", "Settings"], ["help", "❓", "Help"], ["skydrop", "📦", "SkyDrop"], ["market", "🛒", "Marketplace" + (GM.market.list.reduce((a, l) => a + l.offers.length, 0) ? " (" + GM.market.list.reduce((a, l) => a + l.offers.length, 0) + ")" : "")], ["camp", "⛺", "Camp Bag"], ...(devOpen() ? [["dev", "🛠", "Dev"]] : [])].map(([v, i, n]) => `<button type="button" class="app" data-a="view" data-v="${v}"><i>${i}</i>${n}</button>`).join("")}</div>
+  if (view === "home") html = `<h2>📱 PHONE</h2><div class="bank">${money(S.money)}</div>${meCard(GM.energy())}
+    <div class="apps">${[["lb", "🏆", "Leaderboards"], ["news", "🆕", "What's New"], ["jobs", "💼", "Jobs"], ["career", S.role === "cop" ? "👮" : S.role === "robber" ? "🦹" : "🧑", "Career"], ["friends", "👥", "Lobby"], ["messages", "💬", "Messages" + (GM.mp.unread ? " (" + GM.mp.unread + ")" : "")], ["map", "🗺️", "Map"], ["rides", "🚗", "My Rides"], ["races", "🏁", "Races"], ["fishlog", "🐟", "Fish Log"], ["backpack", "🎒", "Backpack"], ["ideas", "💡", "Ideas"], ["houses", "🏠", "Houses"], ["gps", "📍", "Places"], ["home", "🏡", "Go Home"], ["stats", "📊", "Stats"], ["settings", "⚙️", "Settings"], ["help", "❓", "Help"], ["skydrop", "📦", "SkyDrop"], ["market", "🛒", "Marketplace" + (GM.market.list.reduce((a, l) => a + l.offers.length, 0) ? " (" + GM.market.list.reduce((a, l) => a + l.offers.length, 0) + ")" : "")], ["camp", "⛺", "Camp Bag"], ...(devOpen() ? [["dev", "🛠", "Dev"]] : [])].map(([v, i, n]) => `<button type="button" class="app" data-a="view" data-v="${v}"><i>${i}</i>${n}</button>`).join("")}</div>
     ${GM.G.race ? `<div class="btns"><button type="button" class="small" data-a="quitRace">🏳️ Quit the race</button></div>` : ""}`;
   if (view === "rides") html = `<h2>🚗 MY RIDES</h2>${back}<div class="list" style="margin-top:10px">${S.cars.map((c) => { const C = GM.G.CARS.get(c.uid); return `<div class="item"><span class="ico">${ICON[c.id]}</span><span class="nm"><b>${esc(vehicleById(c.id).name)}</b><small>${C.on ? "On a trailer" : C === GM.mine() ? "You're driving it" : "Parked"}</small></span>${C !== GM.mine() ? `<button type="button" class="small" data-a="gpsCar" data-v="${c.uid}">📍 GPS</button>` : ""}</div>`; }).join("")}</div><p class="note">To bring a ride to you, go to one of your houses (or Town Parking) and open the garage.</p>`;
   if (view === "races") html = `<h2>🏁 RACES</h2>${back}<div class="list" style="margin-top:10px">${RACES.map((r) => `<div class="item"><span class="ico">🏁</span><span class="nm"><b>${esc(r.name)}</b><small>1st: ${money(r.prize[0])} · Best: ${S.best[r.id] ? (r.drift ? S.best[r.id].toLocaleString() + " pts" : H.fmtTime(S.best[r.id])) : "—"} · Wins: ${S.wins[r.id] || 0}</small></span><button type="button" class="small" data-a="gpsPlace" data-v="${r.place}">📍 GPS</button></div>`).join("")}</div>`;
@@ -375,6 +377,8 @@ function phone(view = "home") {
   if (view === "help") html = `<h2>❓ HELP</h2>${back}${helpHtml()}`;
   if (view === "career") html = careerHtml(back);
   if (view === "friends") html = lobbyHtml(back);
+  if (view === "lb") html = lbHtml(back);
+  if (view === "news") html = `<h2>🆕 WHAT'S NEW</h2>${back}${newsHtml()}`;
   if (view === "messages") { GM.mp.unread = 0; html = messagesHtml(back); }
   phoneView = view;
   if (view === "fishlog") html = fishLogHtml(back);
@@ -423,6 +427,7 @@ function phone(view = "home") {
     if (a === "invert") { IN.controls.invert = !IN.controls.invert; IN.saveControls(); SFX.click(); phone("controls"); return; }
     if (a === "resetKeys") { if (confirm("Put all the controls back to normal?")) { IN.resetControls(); SFX.click(); } phone("controls"); return; }
     if (a === "sdTab") { sdTab = val; SFX.click(); phone("skydrop"); return; }
+    if (a === "lbTab") { lbTab = val; SFX.click(); phone("lb"); return; }
     if (a === "sdAdd") { GM.cartAdd(val); phone("skydrop"); return; }
     if (a === "sdRm") { GM.cartRemove(+val); phone("skydrop"); return; }
     if (a === "sdOrder") { if (GM.orderCart()) close(); else phone("skydrop"); return; }
@@ -711,7 +716,9 @@ function helpHtml() {
     <span><kbd>E</kbd> hold</span><span>Rob things (robbers) · put on handcuffs (cops)</span>
     <span><kbd>G</kbd></span><span>Police siren (in a police car)</span>
     <span><kbd>M</kbd></span><span>Map (tap a spot to set your GPS)</span>
-    <span><kbd>P</kbd></span><span>Phone</span>
+    <span><kbd>P</kbd></span><span>Phone: your 🤪 psycho meter + 💪 strength are on top</span>
+    <span><kbd>C</kbd> / click</span><span>Punch (jab, cross, hook, uppercut) · <kbd>X</kbd> counters when you see the red ❗</span>
+    <span><kbd>E</kbd></span><span>Pick up a knocked-out person · put them down · throw them in the water · put them in your trunk</span>
     <span>🖱️</span><span>Hold a mouse button + move to look around. Wheel to zoom.</span>
     <span>📱</span><span>On a phone: left thumb = stick, right side = look around, buttons for the rest.</span></div>
     <h3>Tips</h3><p class="note">📱 Phone → Career: be a 🧑 civilian, a 🦹 robber or a 👮 cop. 🎣 Fishing: Bait & Tackle at Lily Pond. ⛰️ Thunder Peak: drive up the Summit Sprint trail, or the steep Goat Trail in a 4x4. 🏙️ Copper Creek is up Route 9 from the Motocross Park. 💼 Jobs = money. 🛵 Buy an ATV or dirt bike for trails and mud. 🛒 Buy a trailer to carry them on your truck. 🔧 Mud tires help in mud. 🫧 Muddy? Use the car wash! 🏠 Every house you own adds more garage room. 🏁 Win races for big prizes.</p>`;
@@ -724,16 +731,57 @@ function map() {
 }
 function closeMap() { $("mapView").classList.add("hidden"); GM.G.mode = GM.G.race ? "race" : "play"; }
 
+// ---------------------------------------------------------------- 🆕 what's new (once per update: bump NEWS_V)
+const NEWS_V = 1;
+const NEWS = [
+  ["😬", "Big money reset (sorry!)", "Some people got into the Dev menu and gave themselves crazy amounts of money, so EVERYONE's money went back to the start. The Dev menu is locked now. Sorry!"],
+  ["👤", "Your own save on every account", "Each GunnerVerse account has its own Mud Valley progress. A new account starts fresh."],
+  ["🏆", "LIVE leaderboards", "💰 Most money and 🏍️ longest wheelie, for everyone who plays (signed in). 📱 Phone → Leaderboards. It updates live!"],
+  ["🏍️", "Never-ending wheelies", "T to pop a wheelie and it keeps going until YOU stop it (T again or brake). Go for the record!"],
+  ["👊", "Way better fist fights", "Jab, cross, HOOK, UPPERCUT. You step into every punch, heads snap back, people stagger and fall. X counters."],
+  ["🫳", "Pick people up", "Knocked-out people stay down. E to pick them up, carry them, throw them in the pond 💦 or put them in your trunk 🚗."],
+  ["🤪", "Psycho meter", "Hurting people makes you more and more psycho. The top level, ☠️ IRREDEEMABLE, is really hard to get... and it never goes away. Press P to see it."],
+  ["💪", "Gyms: get stronger", "Bench press (hold E) and punching bags at the Muscle Yard in town and the Fight Plaza gym. Stronger = harder punches + bigger arms. P shows your strength."],
+  ["🏙️", "Crash City", "Giant towers you can crash into: real holes, fire and smoke. One big crash and the tower falls ~5 seconds later, and it can crush the building next to it!"],
+  ["✈️", "Planes!", "The airfield (steal a jumbo jet), the Sky High Plane Shop + your own hangar, the Thunderhawk fighter jet, loops, barrel rolls, landing gear (G). Friends can ride along."],
+  ["🚀", "Air Patrol + way more cops", "Fighter jets with homing missiles chase you when you're wanted. Only cops can take you out."],
+  ["🚗", "New rides + parts", "4 new trucks and SUVs, the '89 hatchback, stoppies, water skimming at 90 mph, rim styles and the 🛒 Marketplace app."],
+];
+function newsHtml() { return `<div class="list" style="margin-top:8px">${NEWS.map(([i, t, d]) => `<div class="item" style="align-items:flex-start"><span class="ico">${i}</span><span class="nm"><b>${t}</b><small style="white-space:normal">${d}</small></span></div>`).join("")}</div>`; }
+function news(auto) {
+  if (auto && S.news === NEWS_V) return;
+  S.news = NEWS_V; save();
+  modal(`<div class="intro"><h2>🆕 WHAT'S NEW IN MUD VALLEY!</h2>${newsHtml()}<div class="btns" style="justify-content:center"><button type="button" class="big" data-a="go">LET'S GO!</button></div></div>`, "noX");
+  onAct = (a) => { if (a === "go") { SFX.click(); close(); } };
+}
+// ---------------------------------------------------------------- 🏆 live leaderboards
+let lbTab = "money", lbTimer = 0;
+function lbRows(d) {
+  if (!d) return `<p class="note">Loading the leaderboard...</p>`;
+  const rows = d[lbTab] || [], me = lbMe();
+  if (!rows.length) return `<p class="note">Nobody's on this board yet. Be the first!</p>`;
+  return `<div class="list">${rows.map((r, i) => `<div class="item"${r.n.toLowerCase() === me ? ' style="outline:2px solid #ffd23a"' : ""}><span class="ico">${["🥇", "🥈", "🥉"][i] || "#" + (i + 1)}</span><span class="nm"><b>@${esc(r.n)}${r.n.toLowerCase() === me ? " (you)" : ""}</b></span><span class="pr">${lbTab === "money" ? money(r.v) : r.v.toFixed(1) + " s"}</span></div>`).join("")}</div>`;
+}
+function lbHtml(back) {
+  clearInterval(lbTimer);
+  lbTimer = setInterval(() => { const el = $("lbList"); if (!el) { clearInterval(lbTimer); return; } lbFetch((d) => { const e2 = $("lbList"); if (e2) e2.innerHTML = lbRows(d); }); }, 3000);
+  lbFetch((d) => { const el = $("lbList"); if (el) el.innerHTML = lbRows(d); });
+  return `<h2>🏆 LEADERBOARDS <small style="font-size:13px;color:#ff4a5a">● LIVE</small></h2>${back}
+    <div class="btns" style="margin-top:8px"><button type="button" class="small${lbTab === "money" ? " on" : ""}" data-a="lbTab" data-v="money">💰 Most money</button><button type="button" class="small${lbTab === "wheelie" ? " on" : ""}" data-a="lbTab" data-v="wheelie">🏍️ Longest wheelie</button></div>
+    <p class="note">${account() ? "You're on the board as <b>@" + esc(account().u) + "</b>." : "<b>Sign in</b> on the GunnerVerse home page to get on the board!"} ${lbTab === "wheelie" ? "Your best: " + (S.bestWheelie || 0).toFixed(1) + " s (T on a dirt bike or quad, it keeps going until you stop it)" : ""}</p>
+    <div id="lbList">${lbRows(null)}</div>`;
+}
+
 // ---------------------------------------------------------------- welcome!
 function intro() {
   modal(`<div class="intro"><h2>WELCOME TO MUD VALLEY!</h2><p class="sub">You just moved to town with an old pickup truck and <b style="color:#7aff5a">${money(S.money)}</b>. Time to build your dream garage!</p>
     <ol><li><b>🗺️ It’s a BIG valley:</b> Mud Valley town, Copper Creek, Thunder Peak, Lily Pond and lots of trails.</li><li><b>💼 Do jobs</b> at the Job Center (or on your 📱 phone) to make money.</li><li><b>🚗 Buy rides</b> at Valley Motors: ATVs, dirt bikes, 4x4s, sports cars, a monster truck...</li><li><b>🔧 Customize</b> them at Mud & Chrome: paint, mud tires, faster (or slower!) engines, lift kits, neon.</li><li><b>🛒 Get a trailer</b> to haul your ATV or dirt bike out to the trails.</li><li><b>🏠 Buy a house</b>, from a rusty camper all the way up to the Hilltop Mansion.</li><li><b>🏁 Race</b> at the Motocross Park, the Speedway and up the mountain!</li><li><b>👮 Be a cop or 🦹 a robber</b> (📱 Phone → Career), or go <b>🎣 fishing</b>.</li></ol>
     <p class="note" style="text-align:center">${document.body.classList.contains("touch") ? "🕹️ Left thumb drives · drag the right side to look around · <b>E</b> use · <b>F</b> get in/out · ⛔ brake · <b>T</b> trailer · ↻ flip · 📣 horn · 🎯 use item · 🔄 switch item" : "<b>WASD</b> drive · <b>Space</b> handbrake · <b>E</b> use things · <b>F</b> get in/out · <b>T</b> trailer · <b>R</b> flip · <b>H</b> horn · <b>X</b> switch item · <b>Q</b> use item · <b>G</b> siren · <b>M</b> map · <b>P</b> phone · hold the mouse to look around"}<br>(All the controls are in 📱 Phone → Help.)</p>
     <div class="btns" style="justify-content:center"><button type="button" class="big" data-a="go">LET'S DRIVE!</button></div></div>`, "noX");
-  onAct = (a) => { if (a === "go") { S.intro = true; save(); close(); GM.setWaypoint({ x: PLACES.jobs.x, z: PLACES.jobs.z, name: "the Job Center" }); H.banner("MUD VALLEY", "Follow the purple arrow to the Job Center!"); } };
+  onAct = (a) => { if (a === "go") { S.intro = true; save(); close(); GM.setWaypoint({ x: PLACES.jobs.x, z: PLACES.jobs.z, name: "the Job Center" }); H.banner("MUD VALLEY", "Follow the purple arrow to the Job Center!"); setTimeout(() => { if (GM.G.mode === "play") news(true); }, 4000); } };
 }
 
-export const UI = { clothes: clothesShop, camp: campShop, close, dealer, customs, house, parts, builder, jobs: jobsPanel, raceInfo, raceResults, phone, map, closeMap, intro, gear, blasters, bait, police, hideout, mpChanged, pawn };
+export const UI = { news, clothes: clothesShop, camp: campShop, close, dealer, customs, house, parts, builder, jobs: jobsPanel, raceInfo, raceResults, phone, map, closeMap, intro, gear, blasters, bait, police, hideout, mpChanged, pawn };
 export function initMenus(game) {
   GM = game; wire();
   $("mapClose").addEventListener("click", () => { SFX.click(); closeMap(); });

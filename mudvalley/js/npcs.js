@@ -112,7 +112,7 @@ export class NPCs {
     if (byRole === "cop") { const f = Math.min(S.money, 100); S.money -= f; this.api.bumpMoney(); this.api.toast("Hey! That’s a civilian!", "Cops don’t shoot regular people. Fine: -" + money(f), "warn", 3200); save(); return; }
     if (c.items.length) { this.dropBag(c.x + rnd(-0.6, 0.6), c.z + rnd(-0.6, 0.6), c.items, false); c.items = []; }
     this.api.toast("They dropped their stuff!", "Walk over to the backpack and press E. Sell it at a Pawn Shop. 🎒", "good", 3000);
-    if (S.role !== "cop") this.api.crime.setWanted(S.wanted + 1);
+    if (S.role !== "cop") { this.api.crime.setWanted(S.wanted + 1); this.api.psycho && this.api.psycho(3); }
   }
   dropBag(x, z, items, mine) {
     if (!items.length) return;
@@ -156,6 +156,7 @@ export class NPCs {
       c.t += dt;
       const d = Math.hypot(c.x - me.x, c.z - me.z);
       if (d > 170 || (hidden && d > 60)) { this.remove(c); continue; }
+      if (c.hitT > 0) c.hitT -= dt; if (c.fallT > 0) c.fallT -= dt;
       if (c.state === "ko") { c.koT -= dt; if (c.koT <= 0) { c.state = "flee"; c.fleeT = 10; c.fx = me.x; c.fz = me.z; } continue; }
       // a fast car coming right at them: jump out of the way (or get bonked)
       // (the whole car counts, not just its middle, and only some people are quick enough to hop away)
@@ -164,7 +165,7 @@ export class NPCs {
         const along = tx * fx + tz * fz, side = tx * fz - tz * fx, half = (me.len || 4) / 2, hw = ((me.car && me.car.m.wid) || 2) / 2;
         if (Math.abs(along) < half + 0.5 && Math.abs(side) < hw + 0.5) {
           c.state = "ko"; c.koT = 4; const k = Math.min(3, me.speed * 0.12); c.x += fx * k; c.z += fz * k; // (bonked a little way along)
-          SFX.bonk(); this.api.toast("Bonk!", "Watch out for people!", "warn", 1400); continue;
+          SFX.bonk(); this.api.toast("Bonk!", "Watch out for people!", "warn", 1400); this.api.psycho && this.api.psycho(2); continue;
         }
         if (c.quick === undefined) c.quick = Math.random() < 0.4;
         const vel = (tx * me.vx + tz * me.vz) / (me.speed || 1), lat = Math.abs(tx * me.vz - tz * me.vx) / (me.speed || 1);
@@ -190,6 +191,9 @@ export class NPCs {
     for (const c of this.civs) {
       c.m.root.position.set(c.x, c.y, c.z); c.m.root.rotation.y = c.yaw;
       c.m.pose(c.state === "ko" ? "ko" : c.dodge > 0 ? "dodge" : c.state === "flee" ? (c.fleeT > 3 ? "panic" : "run") : "walk", c.t);
+      const h = c.m.hip;
+      if (c.state === "ko" && c.fallT > 0) { const k = 1 - c.fallT / 0.6, e = k * k; h.rotation.x = -Math.PI / 2 * e; h.position.y = 0.88 - 0.68 * e; h.position.z = -0.4 * e; } // (falling over backwards)
+      else if (c.hitT > 0 && c.state !== "ko") { const k = c.hitT / 0.35; h.rotation.x = -0.4 * k; h.rotation.y = (c.hitN === 2 ? 0.5 : 0) * k; c.m.arms[0].rotation.z = -0.8 * k; c.m.arms[1].rotation.z = 0.8 * k; } // (rocked by a punch)
       if (c.state === "ko" && c.koT > 4 && !ko) ko = c;
     }
     // stars over the closest knocked-out person

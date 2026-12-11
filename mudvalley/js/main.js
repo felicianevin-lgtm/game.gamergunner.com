@@ -40,6 +40,8 @@ import { City } from "./city.js";
 import { Crash } from "./crash.js";
 import { Brawl } from "./brawl.js";
 import { Jets } from "./jets.js";
+import { Rumble, strMult } from "./rumble.js";
+import { lbTick, lbWheelie } from "./lb.js";
 import { initWreck, crashPts, stageOf, dress, burnFx, charModel, explode, updateBooms, deathScreen, deathTimer, hideDeath, DMG, STAGE_DMG } from "./wreck.js";
 
 const $ = (id) => document.getElementById(id);
@@ -87,7 +89,7 @@ const G = {
   // fast travel to your home (from the phone)
   goHome(h) { if (crime.noTeleport()) return; const yaw = h.yaw + Math.PI, f = freeSpot(h.garage.x, h.garage.z, yaw, mine() ? mine().m.len : 2); teleportMe(f.x, f.z, yaw); SFX.phone(); H.toast("Home sweet home!", h.name, "good"); },
 };
-let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras, airfield, city, crash, brawl, jets;
+let sky, world, fx, jobs, crime, fishing, interiors, mp, heist, npcs, drops, camp, traffic, extras, airfield, city, crash, brawl, jets, rumble;
 const cam = { yaw: Math.PI, pitch: 0.3, zoom: 1, x: 0, y: 5, z: 0, tx: 0, ty: 0, tz: 0, snap: true };
 
 // ---------------------------------------------------------------- your vehicles + trailers in the world
@@ -605,7 +607,7 @@ function actions() {
   // T on heavy equipment: raise the bucket / dig
   if (c && !out.T && vehicleById(c.s.id).heavy && !G.race) out.T = { text: c.s.id === "skidsteer" ? (c.armUp ? "Lower the bucket" : "Raise the bucket") : c.dig ? "Stop digging" : "Dig!", fn: () => extras.heavyT(c) };
   // T on a dirt bike or a quad (when there's no trailer to hitch): wheelie!
-  if (c && !out.T && c.b.t.wheelie && !G.race) out.T = { text: c.b.wheelie ? "Stop the wheelie" : c.b.thr < -0.1 && speedOf(c.b) > 4 ? "STOPPIE! (keep holding S)" : "Wheelie! (keep holding W) · hold S + T = stoppie", fn: () => { G.wheelieTap = true; } };
+  if (c && !out.T && c.b.t.wheelie && !G.race) out.T = { text: c.b.wheelie ? "Stop the wheelie" : c.b.thr < -0.1 && speedOf(c.b) > 4 ? "STOPPIE! (keep holding S)" : "Wheelie! (T again or brake to come down) · hold S + T = stoppie", fn: () => { G.wheelieTap = true; } };
   // E: ride a dirt bike / quad into a truck bed, or take it back out
   const v0 = c && vehicleById(c.s.id);
   if (c && (v0.bike || v0.quad)) {
@@ -681,6 +683,8 @@ function actions() {
       if (id === "hideout") { out.E = S.role === "robber" ? { text: S.loot ? "Stash your loot (" + money(S.loot) + ")" : "Robber Hideout", fn: () => UI.hideout() } : { text: "A spooky old shack...", fn: () => UI.hideout() }; break; }
     }
   }
+  // E: knocked-out people (pick up / put down / throw in the water / trunk) + the gyms (rumble.js)
+  if (!c && rumble) { const r = rumble.action(me); if (r && (rumble.carry || rumble.lift || !out.E)) out.E = r; }
   return out;
 }
 // trailers: you DRIVE your ride up the ramp to load it (the big box trailer's door has to be open). Lined up behind the
@@ -1053,6 +1057,7 @@ export const GAME = {
     if (L) { mp.sendTime(m, tod == null ? L.o : todOffset(tod, L.now / 1000)); return "lobby"; }
     S.dayMode = m; if (tod != null) S.tod = tod; save(); return "solo";
   },
+  energy() { return rumble ? rumble.energy : 6; },
   timeInfo() { const L = mp && mp.on ? mp.lobbyTime() : null; return { lobby: !!L, m: L ? L.m : S.dayMode || 0, text: extras.timeText() }; },
   radio() { audio(); IN.forceTap("KeyN"); },
   buyScrubber() { if (!spend(25)) { SFX.nope(); H.toast("Not enough money", "", "warn"); return false; } S.scrubber = true; SFX.cash(); H.bumpMoney(); save(); return true; },
@@ -1199,7 +1204,7 @@ function tick(dt) {
   } else {
     extras.tick(dt, null);
     const w = IN.walk(); const fx = Math.sin(cam.yaw), fz = Math.cos(cam.yaw);
-    const frozen = blocked || G.lockWalk || (brawl && brawl.frozen()) || !!crime.ko || !!G.dead || !!G.ride || (fishing.busy && fishing.state !== "wait");
+    const frozen = blocked || G.lockWalk || (brawl && brawl.frozen()) || (rumble && rumble.frozen()) || !!crime.ko || !!G.dead || !!G.ride || (fishing.busy && fishing.state !== "wait");
     if (fishing.state === "wait" && Math.hypot(w.x, w.y) > 0.3) fishing.cancel(); // (walking away reels the line in)
     const mx = frozen ? 0 : -fz * w.x + fx * w.y, mz = frozen ? 0 : fx * w.x + fz * w.y;
     const jump = !frozen && !fishing.busy && IN.pressed("Space");
@@ -1232,7 +1237,8 @@ function tick(dt) {
   else if (!G.ride) { for (const o of G.CARS.values()) if (!o.on && !(o.b.t.boat && G.me.w.y > o.b.y + 0.3)) for (const k of carCircles(o.b)) bumpPair(G.me.w, 0.4, k, k.r, true); if (mp && mp.on) for (const k of mp.carCircles()) bumpPair(G.me.w, 0.4, k, k.r, true); }
   burnTick(dt);
   if (crash) crash.update(dt, mapPos()); if (city) city.update(dt);
-  if (brawl) brawl.update(dt, IN); if (jets) jets.update(dt);
+  if (brawl) brawl.update(dt, IN); if (jets) jets.update(dt); if (rumble) rumble.update(dt);
+  lbTick(dt);
   for (const t of G.TRS.values()) { stepTrailer(t, dt); stepDoor(t, dt); }
   stepGarageDoors(dt);
   driveInTrailers();
@@ -1361,7 +1367,7 @@ function carEffects(c, b, inp, dt) {
     if (t > 0.8 && !G.race) { const cash = Math.round(t * 25); pay(cash); H.bumpMoney(); H.toast(t > 2 ? "MEGA STOPPIE!" : "STOPPIE!", t.toFixed(1) + " seconds on the front wheel! +" + money(cash), "cash", 2200); SFX.air(); }
   }
   if (b.wheelieDone) {
-    const t = Math.min(30, b.wheelieDone); b.wheelieDone = 0;
+    const t = Math.min(30, b.wheelieDone); if (!G.race) lbWheelie(b.wheelieDone); b.wheelieDone = 0;
     if (t > 2 && !G.race) { const cash = Math.round(t * 10); pay(cash); H.bumpMoney(); H.toast(t > 6 ? "MEGA WHEELIE!" : "WHEELIE!", t.toFixed(1) + " seconds on the back wheel! +" + money(cash), "cash", 2200); SFX.air(); }
   }
   lookT += dt; if (lookT > 0.5) { lookT = 0; applyLook(c.m, c.s); }
@@ -1509,8 +1515,9 @@ function draw(dt) {
     else if (G.aimT > 0) p.pose("aim", G.time);
     else p.pose(w.air ? "jump" : w.moving > 7 ? "run" : w.moving > 0.5 ? "walk" : "stand", w.t, Math.min(1, w.moving / 4));
     if (brawl && !G.ride && !crime.ko && !G.dead && !G.push && !G.chute && !fishing.busy && !w.air) brawl.posePlayer(p, w, G.time);
+    if (rumble && !G.ride && !crime.ko && !G.dead) rumble.posePlayer(p, w, G.time);
   }
-  if (brawl) brawl.draw(G.time);
+  if (brawl) brawl.draw(G.time); if (rumble) rumble.draw(G.time);
   if (G.placing) { const sp = placeSpot(), gh = G.placing.ghost; gh.position.set(sp.x, groundAt(sp.x, sp.z), sp.z); gh.rotation.y = sp.yaw; }
   if (c && G.kick && G.kick.c === c) {
     const p = G.me.p, K = G.kick, seat = c.m.seat.clone(); c.m.body.updateMatrixWorld(true); c.m.body.localToWorld(seat);
@@ -1604,7 +1611,8 @@ async function boot() {
   // 🏙️ Crash City + flying trees (city.js, crash.js)
   crash = new Crash(scene);
   city = new City(scene, { fx, crash, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, me: () => (G.me ? mapPos() : { x: 0, y: 0, z: 0 }), dark: () => extras.dark || 0 });
-  brawl = new Brawl({ scene, fx, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, cheer: (x, z, k, s) => city && city.cheer(x, z, k, s), me: () => (G.me && !mine() ? G.me : null), busy: () => !!mine() || !!crime.ko || !!G.dead || inside() || !!G.ride || !!G.race || G.mode !== "play", civs: () => (npcs ? npcs.civs : []), alarm: (x, z, r) => npcs && npcs.alarm(x, z, r) });
+  brawl = new Brawl({ scene, fx, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, cheer: (x, z, k, s) => city && city.cheer(x, z, k, s), me: () => (G.me && !mine() ? G.me : null), busy: () => !!mine() || !!crime.ko || !!G.dead || inside() || !!G.ride || !!G.race || G.mode !== "play" || !!(rumble && rumble.busy()), civs: () => (npcs ? npcs.civs : []), alarm: (x, z, r) => npcs && npcs.alarm(x, z, r),
+    str: strMult, psycho: (n) => rumble && rumble.addPsycho(n), bags: () => (rumble ? rumble.bags() : []), bagHit: (b, d, nx, nz) => rumble && rumble.bagHit(b, d, nx, nz) });
   // tricks, winch, lights, mowing, heavy equipment, the clock + the radio (extras.js)
   extras = new Extras(scene, { toast: H.toast, pay, bumpMoney: () => H.bumpMoney(), money, fx, S, save, low: !quality || IN.touch, inRace: () => !!G.race, lobbyTime: () => (mp && mp.on ? mp.lobbyTime() : null),
     radioText: (t) => { const el = $("radioTxt"); if (el) { el.textContent = t; el.classList.toggle("hidden", !t); } } });
@@ -1642,7 +1650,11 @@ async function boot() {
   drops = new Drops({ scene, me: () => { const b = mapPos(); return { x: b.x, z: b.z, yaw: b.yaw || 0 }; }, indoors: () => inside(),
     dropped: () => { SFX.door(); H.toast("📦 Special delivery!", "Your SkyDrop box just dropped. Walk up to it and press E to open it.", "good", 3500); },
     landed: (x, y, z) => { fx.dust(x, y, z, 10); SFX.land(2); } });
-  npcs = new NPCs({ scene, me: () => crime.api.me(), toast: H.toast, bumpMoney: H.bumpMoney, crime, quality: () => quality });
+  npcs = new NPCs({ scene, me: () => crime.api.me(), toast: H.toast, bumpMoney: H.bumpMoney, crime, quality: () => quality, psycho: (n) => rumble && rumble.addPsycho(n) });
+  // knocked-out people you can carry, the trunk, the 🤪 psycho meter + 💪 gyms (rumble.js)
+  rumble = new Rumble({ scene, fx, toast: (...a) => H.toast(...a), shake: (k) => { G.shake = Math.max(G.shake || 0, k); }, npcs: () => npcs, brawl: () => brawl,
+    me: () => (G.me && !mine() && !inside() && !crime.ko && !G.dead && !G.ride ? G.me : null), car: () => mine(), cars: () => G.CARS.values(),
+    trunkOk: (v) => !v.wreck && !isPlane(v) && !isBoat(v) && !vehicleById(v.s.id).open && !vehicleById(v.s.id).heavy });
   heist = new Heist({ scene, crime, interiors, me: () => G.me.w, toast: H.toast, banner: H.banner, bumpMoney: H.bumpMoney,
     aim() { G.aimT = 0.3; const w = G.me.w; if (w.moving < 0.5) w.yaw = heist.aimYaw(); } });
   camp = new Camp(scene);
@@ -1735,7 +1747,7 @@ async function boot() {
   if (THUMB) { thumbnail(); return; }
   $("hud").classList.remove("hidden");
   S.stats.played++; save();
-  if (!S.intro && !TEST) UI.intro();
+  if (!S.intro && !TEST) UI.intro(); else if (!TEST) UI.news(true); // (🆕 What's New: once per update, menus.js NEWS_V)
   // ?join=12345678: a friend's lobby, from the Join button on the GunnerVerse home page
   const joinCode = (Q.get("join") || "").replace(/\D/g, "");
   if (/^\d{8}$/.test(joinCode)) setTimeout(() => mp.join(joinCode), 600);
@@ -1779,7 +1791,7 @@ const MV = {
   camYaw(v) { cam.yaw = v; cam.snap = true; },
   info() { return { ...renderer.info.render, quality, pixelRatio: renderer.getPixelRatio() }; },
   ultra: () => ultra,
-  get city() { return city; }, get crash() { return crash; }, get brawl() { return brawl; }, get jets() { return jets; },
+  get city() { return city; }, get crash() { return crash; }, get brawl() { return brawl; }, get rumble() { return rumble; }, get jets() { return jets; },
   get crime() { return crime; }, get fishing() { return fishing; }, get world() { return world; }, scene, camera, renderer,
   // hold a key for n steps (e.g. MV.hold("KeyE", 300) robs / cuffs)
   hold(code, n = 60) { IN.forceHeld(code, true); MV.step(n); IN.forceHeld(code, false); return MV.state; },
